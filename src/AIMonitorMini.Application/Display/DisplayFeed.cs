@@ -727,6 +727,7 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
             _draining = true;
         }
 
+        var ownsDrain = true;
         try
         {
             while (true)
@@ -737,6 +738,7 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
                     if (_pendingEvents.Count == 0)
                     {
                         _draining = false;
+                        ownsDrain = false;
                         return;
                     }
 
@@ -760,9 +762,12 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
         }
         finally
         {
-            lock (_gate)
+            if (ownsDrain)
             {
-                _draining = false;
+                lock (_gate)
+                {
+                    _draining = false;
+                }
             }
         }
     }
