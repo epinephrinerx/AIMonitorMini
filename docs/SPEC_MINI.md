@@ -335,3 +335,15 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   - ชื่อ mutex ใช้รูปแบบเดิมของ 2.0 ด้วย appId `AIMonitorMini`: `Local\AIMonitorMini_<12 hex ของ SHA-256(appId_SID)>` (แทน §2.3) ·
     ตรวจผ่าน property `MutexName` ของ instance ที่สร้างด้วย constructor เปล่า (ขึ้นต้นด้วย `Local\AIMonitorMini_`)
   - registrar ใช้ `public const string DefaultValueName = "AIMonitorMini"` และ property `ValueName` (แทน const `ValueName`)
+
+## 9. API ของ P4 (Coding Owner, 2026-11-26)
+
+- **K21** namespace `AIMonitorMini.Application.Flashing`: `IBoardPortFinder` · `record BoardPort(string PortName, string Description, bool IsLikelyBoard)` ·
+  `BoardPortClassifier` (ล้วน ไม่แตะ WMI: รับข้อมูล PnP ดิบ → รายการ `BoardPort` เรียงตามเลขพอร์ต, พอร์ตเริ่มต้น, คำเตือนบอร์ดหลายตัว ตาม F1/K13) ·
+  `IEsptoolRunner` · `EsptoolArguments.Build(port, binPath)` (ลำดับตาม F2) · `EsptoolProgress.TryParse(line, out int percent)` ·
+  `enum FlashResult { Succeeded, FlashedNoReply, PortBusy, Failed, TimedOut }` พร้อมข้อความตาม K14 · `FirmwareFlasher` (F3/K5) ·
+  `FirmwareCatalog` (F4/K15 รับ `HttpClient` จากภายนอก) · `FirmwareDownloader` (F5/K15 รับโฟลเดอร์ปลายทางจากภายนอก) ·
+  เวลา 5 s / 15 s / 1 s / 180 s ต้องจำลองได้ในเทสต์ (ผ่าน `IClock`/ตัวหน่วงที่ inject ได้) · ชื่อ member ที่ไม่ได้ระบุ ให้ WO1 เลือกแล้วรายงาน
+  ใน handoff — Test Author เขียนตาม spec แล้วปรับชื่อให้ compile ได้ภายหลัง
+- Tray: `FlashWindowHost.ShowOrActivate(...)` (เปิดครั้งเดียว ถ้าเปิดอยู่ให้ `Activate()`) · เมนูและ `--flash` เป็นของ P3
+- `LICENSE` ของ Mini = GPL-3.0 (คัดลอกจาก 2.0 เพราะ Mini port โค้ด GPL-3.0 ของ 2.0)
