@@ -277,7 +277,7 @@ public partial class App : System.Windows.Application
         var buttons = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
         var force = false;
         void Add(string text, bool value) { var button = new System.Windows.Controls.Button { Content = text, Margin = new Thickness(4, 0, 0, 0), Padding = new Thickness(8, 4, 8, 4), MinWidth = 90 }; button.Click += (_, _) => { force = value; window.Close(); }; buttons.Children.Add(button); }
-        Add("Force close", true); Add("Cancel", false); root.Children.Add(buttons); window.Content = root; window.ShowDialog(); return force;
+        Add("Force close", true); Add("Cancel", false); root.Children.Add(buttons); window.Content = root; window.Topmost = true; window.Loaded += (_, _) => window.Activate(); window.ShowDialog(); return force;
     }
     protected override void OnExit(ExitEventArgs e)
     {
