@@ -348,7 +348,7 @@ public sealed class FlashViewModel : INotifyPropertyChanged
         var entry = await Task.Run(() => _deps.Scanner.Scan().FirstOrDefault(x => string.Equals(x.Port.PortName, portName, StringComparison.OrdinalIgnoreCase)), cancellationToken);
         if (entry?.Availability != PortAvailability.Busy || _deps.LegacyMonitor.Find().Count == 0) return true;
         var choice = AskBusyPort is null ? BusyPortChoice.DoNothing : await AskBusyPort([portName]);
-        if (choice is BusyPortChoice.Cancel or BusyPortChoice.DoNothing) { StatusMessage = "Flash cancelled."; return false; }
+        if (choice == BusyPortChoice.DoNothing) { StatusMessage = "Flash cancelled."; return false; }
         if (choice == BusyPortChoice.FindAnotherPort)
         {
             var entries = await Task.Run(_deps.Scanner.Scan, cancellationToken);
@@ -362,7 +362,8 @@ public sealed class FlashViewModel : INotifyPropertyChanged
         try
         {
             if (await _deps.LegacyMonitor.RequestCloseAsync(targets, TimeSpan.FromSeconds(10), cancellationToken)) return true;
-            if (AskForceClose is not null && await AskForceClose() && _deps.LegacyMonitor.ForceClose(targets)) return true;
+            if (AskForceClose is null || !await AskForceClose()) { StatusMessage = "Flash cancelled."; return false; }
+            if (_deps.LegacyMonitor.ForceClose(targets)) return true;
         }
         catch (OperationCanceledException) { throw; }
         StatusMessage = "Could not close AIMonitor.";

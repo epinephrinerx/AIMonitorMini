@@ -54,6 +54,8 @@ public sealed class BusyPortPrompterSpecTests
     private Func<Task>? _duringAsk;
     private Func<Task>? _duringAskForce;
     private Task<BusyPortChoice>? _pendingAsk;
+    private bool _feedConnectedNow;
+    private bool _flashBusy;
     private BusyPortPrompter? _p;
 
     private BusyPortPrompter P => _p ??= new BusyPortPrompter(
@@ -90,11 +92,13 @@ public sealed class BusyPortPrompterSpecTests
             return _found;
         },
         _used.Add,
-        () => _retry++);
+        () => _retry++,
+        isFeedConnected: () => _feedConnectedNow,
+        isFlashBusy: () => _flashBusy);
 
-    private Task Busy(params string[] ports) => P.OnBusyPortsChangedAsync(ports, feedConnected: false);
+    private Task Busy(params string[] ports) => P.OnBusyPortsChangedAsync(ports, false);
 
-    private Task Clear() => P.OnBusyPortsChangedAsync([], feedConnected: false);
+    private Task Clear() => P.OnBusyPortsChangedAsync([], false);
 
     // ---------- when to ask ----------
 
@@ -120,7 +124,7 @@ public sealed class BusyPortPrompterSpecTests
     public async Task No_prompt_for_an_empty_set_or_when_the_feed_is_connected()
     {
         await Clear();
-        await P.OnBusyPortsChangedAsync(["COM3"], feedConnected: true);
+        await P.OnBusyPortsChangedAsync(["COM3"], true);
 
         Assert.Empty(_asked);
     }
@@ -149,7 +153,7 @@ public sealed class BusyPortPrompterSpecTests
     public async Task Feed_connected_ends_the_event_so_the_next_busy_set_asks_again() // P5
     {
         await Busy("COM3");
-        await P.OnBusyPortsChangedAsync(["COM3"], feedConnected: true);
+        await P.OnBusyPortsChangedAsync(["COM3"], true);
         await Busy("COM3");
 
         Assert.Equal(2, _asked.Count);
@@ -211,7 +215,7 @@ public sealed class BusyPortPrompterSpecTests
     {
         _choice = choice;
         _found = "COM7";
-        _duringAsk = () => P.OnBusyPortsChangedAsync(["COM3"], feedConnected: true);
+        _duringAsk = () => P.OnBusyPortsChangedAsync(["COM3"], true);
 
         await Busy("COM3");
 
@@ -303,7 +307,7 @@ public sealed class BusyPortPrompterSpecTests
         Assert.Equal(1, _askForce);
         Assert.Empty(_procs.ForceCalls);
         Assert.Equal(0, _retry);
-// whether a decline shows a balloon is not specified (P6): not asserted
+        Assert.DoesNotContain("Could not close AIMonitor.", _notes); // K46: Cancel shows no balloon
     }
 
     [Fact]
@@ -386,5 +390,93 @@ public sealed class BusyPortPrompterSpecTests
         Assert.Empty(_procs.ForceCalls);
         Assert.Empty(_searched);
         Assert.Equal(0, _retry);
+    }
+
+    // ---------- K44.9 / K47: flash busy, isFeedConnected ----------
+
+    [Fact]
+    public async Task No_prompt_while_flash_is_busy() // K44.9
+    {
+        _flashBusy = true;
+
+        await Busy("COM3");
+
+        Assert.Empty(_asked);
+    }
+
+    [Fact]
+    public async Task No_prompt_when_isFeedConnected_reports_connected() // K47
+    {
+        _feedConnectedNow = true;
+
+        await Busy("COM3");
+
+        Assert.Empty(_asked);
+    }
+
+    [Theory]
+    [InlineData(BusyPortChoice.CloseMonitor)]
+    [InlineData(BusyPortChoice.FindAnotherPort)]
+    public async Task No_action_when_flash_became_busy_while_the_window_was_open(BusyPortChoice choice) // K44.9
+    {
+        _choice = choice;
+        _found = "COM7";
+        _duringAsk = () => { _flashBusy = true; return Task.CompletedTask; };
+
+        await Busy("COM3");
+
+        Assert.Empty(_procs.CloseCalls);
+        Assert.Empty(_searched);
+        Assert.Empty(_used);
+        Assert.Equal(0, _retry);
+    }
+
+    [Fact]
+    public async Task Force_is_skipped_when_flash_became_busy_during_the_force_window() // K44.9
+    {
+        _choice = BusyPortChoice.CloseMonitor;
+        _procs.CloseResult = false;
+        _forceAnswer = true;
+        _duringAskForce = () => { _flashBusy = true; return Task.CompletedTask; };
+
+        await Busy("COM3");
+
+        Assert.Empty(_procs.ForceCalls);
+        Assert.Equal(0, _retry);
+    }
+
+    [Theory]
+    [InlineData(BusyPortChoice.CloseMonitor)]
+    [InlineData(BusyPortChoice.FindAnotherPort)]
+    public async Task No_action_when_isFeedConnected_became_true_while_the_window_was_open(BusyPortChoice choice) // K47
+    {
+        _choice = choice;
+        _found = "COM7";
+        _duringAsk = () => { _feedConnectedNow = true; return Task.CompletedTask; };
+
+        await Busy("COM3");
+
+        Assert.Empty(_procs.CloseCalls);
+        Assert.Empty(_searched);
+        Assert.Empty(_used);
+        Assert.Equal(0, _retry);
+    }
+
+    [Fact]
+    public async Task Do_nothing_is_still_nothing_when_flash_became_busy() // K44.8: Do nothing excepted
+    {
+        _choice = BusyPortChoice.DoNothing;
+        _duringAsk = () => { _flashBusy = true; return Task.CompletedTask; };
+
+        await Busy("COM3");
+
+        Assert.Empty(_notes);
+        Assert.Equal(0, _retry);
+    }
+
+    [Fact]
+    public void BusyPortChoice_has_exactly_the_three_specified_values() // K47
+    {
+        Assert.Equal(new[] { "CloseMonitor", "FindAnotherPort", "DoNothing" }.Order(), Enum.GetNames<BusyPortChoice>().Order());
     }
 }

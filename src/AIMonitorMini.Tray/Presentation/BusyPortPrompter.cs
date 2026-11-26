@@ -2,7 +2,7 @@ using AIMonitorMini.Application.Display;
 
 namespace AIMonitorMini.Tray.Presentation;
 
-public enum BusyPortChoice { CloseMonitor, FindAnotherPort, DoNothing, Cancel }
+public enum BusyPortChoice { CloseMonitor, FindAnotherPort, DoNothing }
 
 internal sealed class BusyPortPrompter(
     ILegacyMonitorProcesses processes,
@@ -12,16 +12,19 @@ internal sealed class BusyPortPrompter(
     Func<IReadOnlyCollection<string>, string?> findPort,
     Action<string> usePort,
     Action retryNow,
-    Func<bool> feedConnected,
-    Func<bool> feedSuspended)
+    Func<bool>? isFeedConnected = null,
+    Func<bool>? isFlashBusy = null)
 {
     private readonly SemaphoreSlim _dialogGate = new(1, 1);
     private long _eventSequence;
     private long _askedSequence = -1;
     private bool _wasBusy;
+    private bool _feedConnected;
 
-    public async Task OnBusyPortsChangedAsync(IReadOnlyList<string> ports)
+    public async Task OnBusyPortsChangedAsync(IReadOnlyList<string> ports, bool feedConnected)
     {
+        _feedConnected = feedConnected;
+        if (isFlashBusy?.Invoke() == true) return;
         if (ports.Count == 0)
         {
             _wasBusy = false;
@@ -45,7 +48,7 @@ internal sealed class BusyPortPrompter(
             _askedSequence = sequence;
             var choice = await ask(ports);
             if (!CanPrompt(sequence)) return;
-            if (choice == BusyPortChoice.DoNothing || choice == BusyPortChoice.Cancel) return;
+            if (choice == BusyPortChoice.DoNothing) return;
             if (choice == BusyPortChoice.FindAnotherPort)
             {
                 var port = await Task.Run(() => findPort(ports));
@@ -65,11 +68,15 @@ internal sealed class BusyPortPrompter(
             if (!CanPrompt(sequence)) return;
             var force = await askForce();
             if (!CanPrompt(sequence)) return;
-            if (force && processes.ForceClose(targets) && CanPrompt(sequence)) retryNow();
+            if (!force || !CanPrompt(sequence)) return;
+            if (processes.ForceClose(targets))
+            {
+                if (CanPrompt(sequence)) retryNow();
+            }
             else if (CanPrompt(sequence)) notify("Could not close AIMonitor.");
         }
         finally { _dialogGate.Release(); }
     }
 
-    private bool CanPrompt(long sequence) => sequence == _eventSequence && !feedConnected() && !feedSuspended();
+    private bool CanPrompt(long sequence) => sequence == _eventSequence && !_feedConnected && isFeedConnected?.Invoke() != true && isFlashBusy?.Invoke() != true;
 }
