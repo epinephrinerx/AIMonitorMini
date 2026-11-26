@@ -130,8 +130,9 @@ New-Item -ItemType Directory -Path $firmwareDestDir -Force | Out-Null
 Copy-Item -Path $firmwareBin -Destination (Join-Path $firmwareDestDir $pins.firmware.fileName) -Force
 
 $installerOutDir = Join-Path $RepoRoot "installer_out"
-New-Item -ItemType Directory -Path $installerOutDir -Force | Out-Null
-Copy-Item -Path (Join-Path $publishDir "AIMonitorMini.exe") -Destination (Join-Path $installerOutDir "AIMonitorMini $appVersion.exe") -Force
+if (Test-Path $installerOutDir) {
+    Get-ChildItem -Path $installerOutDir -File | Where-Object { $_.Name -match '^AIMonitorMini \d+\.\d+\.\d+\.exe$' } | Remove-Item -Force
+}
 
 if (-not $SkipInstaller) {
     $iscc = Resolve-IsccPath -ExplicitPath $IsccPath
