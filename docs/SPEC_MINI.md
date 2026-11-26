@@ -590,3 +590,9 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
      ใช้ข้อความ exception สังเคราะห์ที่มี marker แล้วตรวจว่า marker ไม่อยู่ในไฟล์)
   2. M13/M14/M15/M20 (การ render แถวใน WPF window, ลำดับคิว refresh ใน `App`, การรับ event `--flash` ของ instance แรก, การตั้ง event ของ instance ที่สอง) อยู่ใน composition
      ของ `App`/WPF — ย้ายไป manual checklist ไม่บังคับแยกโค้ดเพื่อเทสต์ในรอบนี้ (K37 ผ่าน Reviewer1 แล้วด้วย probe)
+
+## 30. คำตัดสินต่อ flaky test หลังรวม P4 (2026-11-26)
+
+- **K43** `Ported/NamedMutexSingleInstanceTests.TryAcquire_WhenAbandonedMutex_RecoversOwnershipSafely` fail 1 ใน 6 รอบเมื่อรันทั้ง solution พร้อมกัน (ผ่าน 5/5 เมื่อรันเฉพาะ project)
+  สาเหตุคือ setup ที่พึ่ง `Thread.Sleep(50)` รอให้ kernel เปลี่ยน mutex เป็น abandoned (มีมาตั้งแต่ 2.0) — ให้ Test Author เปลี่ยน**เฉพาะ setup** เป็นการรอแบบมีเงื่อนไข
+  (เช่น รอ thread จบ แล้ว `WaitOne(0)` ในอีก handle เพื่อยืนยันว่า abandoned ภายใน ≤ 5 s) · **assertion ทั้งสามข้อต้องคงตาม 2.0** (K39.2) · ห้ามแก้โค้ด production
