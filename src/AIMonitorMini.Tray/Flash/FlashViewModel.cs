@@ -122,6 +122,8 @@ public sealed class FlashViewModel : INotifyPropertyChanged
             if (SetField(ref _isCheckingOnline, value))
             {
                 OnPropertyChanged(nameof(CanCheckOnline));
+                OnPropertyChanged(nameof(CanFindFreePorts));
+                OnPropertyChanged(nameof(CanRefreshPorts));
                 OnPropertyChanged(nameof(CanFlashOnline));
             }
         }
@@ -237,17 +239,7 @@ public sealed class FlashViewModel : INotifyPropertyChanged
         try
         {
             var entries = await Task.Run(_deps.Scanner.Scan);
-            if (_deps.Scanner.LastListingFailed)
-            {
-                PortWarning = "Could not list serial ports.";
-                return;
-            }
-            PortChoices.Clear();
-            foreach (var entry in entries) PortChoices.Add(new PortChoice(entry.Port, entry.Availability));
-            var picked = PortAvailabilityScanner.PickBoard(entries);
-            if (picked is null) { SelectedPort = null; PortWarning = BoardPortClassifier.NoBoardFoundMessage; return; }
-            SelectedPort = picked;
-            OnPropertyChanged(nameof(SelectedPortChoice));
+            ApplyPortScanResult(entries);
         }
         finally { IsScanning = false; OnPropertyChanged(nameof(IsScanning)); OnPropertyChanged(nameof(CanCheckOnline)); OnPropertyChanged(nameof(CanFindFreePorts)); OnPropertyChanged(nameof(CanRefreshPorts)); OnPropertyChanged(nameof(CanFlashBundled)); OnPropertyChanged(nameof(CanFlashOnline)); }
     }
@@ -368,9 +360,14 @@ public sealed class FlashViewModel : INotifyPropertyChanged
         if (choice == BusyPortChoice.FindAnotherPort)
         {
             var entries = await Task.Run(_deps.Scanner.Scan, cancellationToken);
-            var replacement = PortAvailabilityScanner.PickBoard(entries);
-            if (replacement is not null) { SelectedPort = replacement; StatusMessage = $"Selected {replacement.PortName}. Press Flash to continue."; }
-            else StatusMessage = BoardPortClassifier.NoBoardFoundMessage;
+            if (!ApplyPortScanResult(entries))
+            {
+                StatusMessage = _deps.Scanner.LastListingFailed
+                    ? "Could not list serial ports."
+                    : BoardPortClassifier.NoBoardFoundMessage;
+                return false;
+            }
+            StatusMessage = $"Selected {SelectedPort!.PortName}. Press Flash to continue.";
             return false;
         }
         try
@@ -382,6 +379,29 @@ public sealed class FlashViewModel : INotifyPropertyChanged
         catch (OperationCanceledException) { throw; }
         StatusMessage = "Could not close AIMonitor.";
         return false;
+    }
+
+    private bool ApplyPortScanResult(IReadOnlyList<PortScanEntry> entries)
+    {
+        if (_deps.Scanner.LastListingFailed)
+        {
+            PortWarning = "Could not list serial ports.";
+            return false;
+        }
+
+        PortChoices.Clear();
+        foreach (var entry in entries) PortChoices.Add(new PortChoice(entry.Port, entry.Availability));
+        var picked = PortAvailabilityScanner.PickBoard(entries);
+        if (picked is null)
+        {
+            SelectedPort = null;
+            PortWarning = BoardPortClassifier.NoBoardFoundMessage;
+            return false;
+        }
+
+        SelectedPort = picked;
+        OnPropertyChanged(nameof(SelectedPortChoice));
+        return true;
     }
 
     private async Task RunFlashCoreAsync(

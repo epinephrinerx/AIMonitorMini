@@ -53,8 +53,8 @@ internal sealed class BusyPortPrompter(
 
             _askedSequence = sequence;
             var choice = await ask(ports);
-            if (!CanPrompt(sequence)) return;
             if (choice == BusyPortChoice.DoNothing) { _muted = true; return; }
+            if (!CanPrompt(sequence)) return;
             if (choice == BusyPortChoice.FindAnotherPort)
             {
                 var port = await Task.Run(() => findPort(ports));
