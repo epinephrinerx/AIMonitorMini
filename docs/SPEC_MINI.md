@@ -576,3 +576,8 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   4. คง `taskkill /F /T /IM AIMonitorMini.exe` ใน `[UninstallRun]` และการลบค่า HKCU Run ใน `[Code]` ตาม K35.13 · `Exec` ล้มเหลวต้องไม่ทำให้ uninstall ล้ม
   5. `FirmwareFlasher` ช่วงตรวจ pong: การ cancel ของ caller token ณ จุดใดก็ตาม (รวมกรณีได้ pong ตรงเส้นตาย 15 s) → `OperationCanceledException` เสมอ ·
      `catch` แบบกว้างต้องไม่กลืน OCE ของ caller token (`catch (Exception) when (!cancellationToken.IsCancellationRequested)` หรือเทียบเท่า) และตรวจ cancellation อีกครั้งหลังจบ loop ก่อนคืนผล
+
+## 28. คำตัดสินต่อ Inspector B P2 (2026-11-26)
+
+- **K41** `ValueNote` ของ Codex snapshot ไม่ใช่ค่าที่ spec กำหนด (ไม่แสดงบนจอ ไม่อยู่ใน protocol v1) — เทสต์ตรวจเพียงว่าไม่ว่างและไม่มีคำ `API key`/`Admin`/`sk-` ก็พอ ·
+  mutant ที่เปลี่ยนข้อความนี้ถือว่ายอมรับได้ ไม่ต้อง pin
