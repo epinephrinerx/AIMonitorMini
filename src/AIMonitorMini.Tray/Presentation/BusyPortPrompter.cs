@@ -24,12 +24,14 @@ internal sealed class BusyPortPrompter(
     public async Task OnBusyPortsChangedAsync(IReadOnlyList<string> ports, bool feedConnected)
     {
         _feedConnected = feedConnected;
-        if (isFlashBusy?.Invoke() == true) return;
-        if (ports.Count == 0)
+        if (feedConnected || ports.Count == 0)
         {
             _wasBusy = false;
+            // Invalidate any dialog that is still open for the event that just ended.
+            _eventSequence++;
             return;
         }
+        if (isFlashBusy?.Invoke() == true) return;
 
         if (!_wasBusy)
         {
