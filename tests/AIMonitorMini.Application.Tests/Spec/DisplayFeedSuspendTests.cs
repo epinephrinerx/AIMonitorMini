@@ -410,11 +410,12 @@ public sealed class DisplayFeedSuspendTests
     }
 
     [Fact]
-    public async Task Methods_AreSafeToCallConcurrently_Including_Step_Suspend_Resume_Dispose()
+    public async Task Methods_AreSafeToCallConcurrently_WithOneBackgroundLoop()
     {
-        // SPEC K10: "every method may be called from any thread (internal lock)"; K26.5.
-        // Real background loop + several workers calling every method. Asserts: no exception, no deadlock (bounded),
-        // at most one connection open at a time, and sane final state after a balanced shutdown sequence.
+        // SPEC K10 + K28: Configure/Publish/SuspendAsync/Resume/Dispose may be called from any thread concurrently with
+        // ONE loop (Start). Step() is a single-threaded test driver and is NOT called here. Asserts: no exception, no
+        // deadlock (bounded), at most one connection open at a time, balanced Resume -> Connected with exactly one
+        // open connection, and 0 open after Dispose.
         var device = _port.Add("COM5", Pong);
         var feed = CreateFeed();
         feed.Start();
@@ -466,7 +467,7 @@ public sealed class DisplayFeedSuspendTests
                         break;
                     case 4:
                         _clock.UtcNow = _clock.UtcNow.AddSeconds(1);
-                        feed.Step();
+                        feed.Publish(A);
                         break;
                     default:
                         _ = feed.State;
@@ -488,9 +489,7 @@ public sealed class DisplayFeedSuspendTests
         var deadline = DateTime.UtcNow.AddSeconds(20);
         while (feed.State != DisplayFeedState.Connected && DateTime.UtcNow < deadline)
         {
-            _clock.UtcNow = _clock.UtcNow.AddSeconds(20);
-            feed.Step();
-            await Task.Delay(5);
+            await Task.Delay(10); // the single background loop does the connecting
         }
 
         Assert.Equal(DisplayFeedState.Connected, feed.State);
