@@ -559,3 +559,25 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   6. nit ทั้งหมดให้คืนพฤติกรรม 2.0: signed-in ไม่มี executable → configured true + Connected · Limited → configured false, ไม่มี error, เหตุผลอยู่ใน hint ·
      ThrowIfCancellationRequested ก่อน early return · port `Meters_GoldenCodexRateLimitsFixture_MapsEveryWindowInServerOrder` พร้อม fixture (สังเคราะห์)
   7. ห้าม log / แสดง `ProviderSnapshot` หรือ `DetectionInfo` ทั้งก้อน (`ToString()`) ที่ใดเลย — log ได้เฉพาะข้อความคงที่ + ชื่อชนิด exception (ย้ำ K30.10)
+- **K39 (ขยายความ)** K39.4 "7 ข้อความ" นับเกิน — ที่ถูกคือ **ทุกข้อความคงที่ที่ `AgyQuotaClient` สร้าง** (ActionableError + 4 ข้อความตามชนิด failure + SetupHint) ·
+  K39.6 Limited: `Detection.Hint` = เหตุผลแบบเดียวกับ 2.0 (ข้อความ LimitedReason ของ 2.0 ตามตัวอักษร) · `SetupHint` คงเป็นข้อความ K2
+- **K38 (ขยายความ)** K38.4 timeout ของ `FirmwareDownloader` (ค่าเริ่ม 120 s) ครอบคลุม **ทั้งการดาวน์โหลด** ตั้งแต่ส่ง request จนอ่าน body จบ
+  (รวมช่วงรอ response header) ไม่ใช่เฉพาะช่วงอ่าน body · เกินเวลา → `FilePath` null, ข้อความขึ้นต้นด้วยคำว่า download failed ตาม K35.5, ไม่มีไฟล์ค้างใน cache ·
+  caller cancel ยังเป็น OCE เหมือนเดิม
+
+## 27. คำตัดสินต่อ Reviewer2 P4 รอบสอง (2026-11-26)
+
+- **K40** (แทนวิธีใน K38.1 — เป้าหมายเดิม: หยุดเฉพาะ esptool.exe ที่อยู่ใต้ `{app}`)
+  1. ย้ายการหยุด esptool ออกจาก `[UninstallRun]` ไปไว้ใน `[Code]` (`CurUninstallStepChanged`, ขั้น `usUninstall`) แล้วเรียก PowerShell ผ่าน `Exec` —
+     สร้างบรรทัดคำสั่งใน Pascal เพื่อเลี่ยงการ escape `{{`/`}}` ของ Inno
+  2. ห้ามใช้ wildcard (`-like`, `-match`) กับ path — ใช้การเทียบ prefix ตามตัวอักษร: `ExecutablePath.StartsWith(<app> + '\', OrdinalIgnoreCase)`
+     path ที่มี `[ ] * ?` ต้องเทียบแบบตรงตัว
+  3. path ของ `{app}` ที่ใส่ใน string literal ของ PowerShell ต้อง escape: อยู่ใน single quote และแทน `'` ด้วย `''` (`StringChangeEx`) · path ที่มี `'`, `[`, `]`, ช่องว่าง ต้องได้คำสั่งที่ parse ผ่าน
+  4. คง `taskkill /F /T /IM AIMonitorMini.exe` ใน `[UninstallRun]` และการลบค่า HKCU Run ใน `[Code]` ตาม K35.13 · `Exec` ล้มเหลวต้องไม่ทำให้ uninstall ล้ม
+  5. `FirmwareFlasher` ช่วงตรวจ pong: การ cancel ของ caller token ณ จุดใดก็ตาม (รวมกรณีได้ pong ตรงเส้นตาย 15 s) → `OperationCanceledException` เสมอ ·
+     `catch` แบบกว้างต้องไม่กลืน OCE ของ caller token (`catch (Exception) when (!cancellationToken.IsCancellationRequested)` หรือเทียบเท่า) และตรวจ cancellation อีกครั้งหลังจบ loop ก่อนคืนผล
+
+## 28. คำตัดสินต่อ Inspector B P2 (2026-11-26)
+
+- **K41** `ValueNote` ของ Codex snapshot ไม่ใช่ค่าที่ spec กำหนด (ไม่แสดงบนจอ ไม่อยู่ใน protocol v1) — เทสต์ตรวจเพียงว่าไม่ว่างและไม่มีคำ `API key`/`Admin`/`sk-` ก็พอ ·
+  mutant ที่เปลี่ยนข้อความนี้ถือว่ายอมรับได้ ไม่ต้อง pin

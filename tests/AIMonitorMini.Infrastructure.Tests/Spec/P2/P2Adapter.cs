@@ -87,8 +87,24 @@ internal static class P2Adapter
 
     /// <summary>Codex client with an injected credential reader and executable locator (null = no executable).</summary>
     public static IProviderQuotaClient CreateCodexClient(
-        ICodexOAuthReader reader, Func<string?> executableLocator, DateTimeOffset now) =>
-        new OpenAiLiveQuotaClient(new FakeClock(now), @"C:\FakeUser\.codex", reader, new ThrowingLauncher(), executableLocator);
+        ICodexOAuthReader reader, Func<string?> executableLocator, DateTimeOffset now,
+        ICodexAppServerLauncher? launcher = null) =>
+        new OpenAiLiveQuotaClient(
+            new FakeClock(now), @"C:\FakeUser\.codex", reader, launcher ?? new ThrowingLauncher(), executableLocator);
+
+    /// <summary>Launcher returning a canned rate-limits JSON document (no process is started).</summary>
+    public static ICodexAppServerLauncher CreateLauncherReturning(string rateLimitsJson) =>
+        new CannedLauncher(rateLimitsJson);
+
+    private sealed class CannedLauncher(string json) : ICodexAppServerLauncher
+    {
+        public Task<CodexAppServerResult> RunAsync(
+            OpenAiCredential credential, bool includeHistory, CancellationToken cancellationToken)
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            return Task.FromResult(new CodexAppServerResult(doc.RootElement.Clone(), null, null));
+        }
+    }
 
     /// <summary>
     /// SPEC K39.4 fixed AGY error texts. Looks up public const fields on AgyQuotaClient (assumed names
