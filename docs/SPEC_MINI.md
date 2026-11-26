@@ -347,3 +347,15 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   ใน handoff — Test Author เขียนตาม spec แล้วปรับชื่อให้ compile ได้ภายหลัง
 - Tray: `FlashWindowHost.ShowOrActivate(...)` (เปิดครั้งเดียว ถ้าเปิดอยู่ให้ `Activate()`) · เมนูและ `--flash` เป็นของ P3
 - `LICENSE` ของ Mini = GPL-3.0 (คัดลอกจาก 2.0 เพราะ Mini port โค้ด GPL-3.0 ของ 2.0)
+
+## 10. คำตัดสินต่อ Reviewer1 P1 (2026-11-26)
+
+- **K22**
+  1. `SuspendAsync` ห้ามจบก่อนที่พอร์ตจะปิดจริงและ loop จะไม่เปิดพอร์ตอีก: การ "Off อยู่แล้ว → จบทันที" (K20) ใช้ได้เฉพาะเมื่อไม่มี `Step` กำลังทำงาน
+     (หรือ Step ที่กำลังทำงานจะตรวจ depth ซ้ำภายใต้ lock ก่อนเปิดพอร์ต และปิดเองถ้าถูก suspend ระหว่างทาง) · `_connection` อ่าน/เขียนภายใต้ lock เดียวกัน ·
+     เส้นทางนี้ต้องปลุก loop (`Wake()`) ด้วย
+  2. `Resume` ที่ทำให้ depth เป็น 0 → waiter ที่ค้างอยู่ทุกตัวจบแบบสำเร็จ · waiter ที่ถูก cancel ต้องถูกเอาออกจากรายการทันที
+  3. `Status` ใช้กฎของ 2.0 ตรงตัว (`Error is not null` → `Error`) · ลำดับ `Detail` ของ K1 ข้ามค่าที่เป็น null/ว่าง/ช่องว่างล้วน
+  4. `refreshIntervalSeconds` ที่เป็นตัวเลข JSON ใด ๆ (รวมทศนิยมและเกิน int) → ตัดทศนิยมทิ้งแล้ว clamp 30..86400 · ไม่ใช่ตัวเลข → 180
+  5. หัวไฟล์ `// Ported from AIMonitor 2.0 <path>` ต้องเป็น path จริงของ 2.0 (`src/AIMonitor.*`, `tests/AIMonitor.TestSupport/*`)
+  6. ปรับ K5 ข้อ 1: รอ `SuspendAsync` ได้ **15 s** (แทน 5 s) เพราะ probe ของ feed ใช้ได้ถึง 6 × 1.5 s ต่อพอร์ต
