@@ -8,4 +8,8 @@
     <ProjectReference Include="..\AIMonitorMini.Domain\AIMonitorMini.Domain.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="AIMonitorMini.Application.Tests" />
+  </ItemGroup>
+
 </Project>

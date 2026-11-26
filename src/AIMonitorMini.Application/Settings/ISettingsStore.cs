@@ -4,5 +4,5 @@ public interface ISettingsStore
 {
     MiniSettings Load();
 
-    void Save(MiniSettings settings);
+    bool Save(MiniSettings settings);
 }

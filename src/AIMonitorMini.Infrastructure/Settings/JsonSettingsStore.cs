@@ -1,8 +1,10 @@
+using System.Security;
 using System.Text;
 using System.Text.Json;
 using AIMonitorMini.Application.Settings;
+using AIMonitorMini.Infrastructure.Storage;
 
-namespace AIMonitorMini.Infrastructure.Storage;
+namespace AIMonitorMini.Infrastructure.Settings;
 
 public sealed class JsonSettingsStore : ISettingsStore
 {
@@ -72,13 +74,21 @@ public sealed class JsonSettingsStore : ISettingsStore
         }
     }
 
-    public void Save(MiniSettings settings)
+    public bool Save(MiniSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         var normalized = settings.Normalize();
         var json = JsonSerializer.Serialize(normalized, SerializerOptions);
         var bytes = Encoding.UTF8.GetBytes(json);
-        _writer.WriteAsync(_filePath, bytes, CancellationToken.None).GetAwaiter().GetResult();
+        try
+        {
+            _writer.WriteAsync(_filePath, bytes, CancellationToken.None).GetAwaiter().GetResult();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            return false;
+        }
     }
 
     private static int? ReadInt32(JsonElement root, string name)
