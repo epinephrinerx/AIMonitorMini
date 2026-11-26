@@ -18,7 +18,7 @@ public sealed class JsonSettingsStore : ISettingsStore
     private readonly AtomicFileWriter _writer = new();
 
     public JsonSettingsStore()
-        : this(GetDefaultFilePath())
+        : this(DefaultFilePath)
     {
     }
 
@@ -27,6 +27,8 @@ public sealed class JsonSettingsStore : ISettingsStore
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         _filePath = Path.GetFullPath(filePath);
     }
+
+    public static string DefaultFilePath => GetDefaultFilePath();
 
     public static string GetDefaultFilePath() =>
         Path.Combine(
@@ -93,11 +95,30 @@ public sealed class JsonSettingsStore : ISettingsStore
 
     private static int? ReadInt32(JsonElement root, string name)
     {
-        if (root.TryGetProperty(name, out var prop)
-            && prop.ValueKind == JsonValueKind.Number
-            && prop.TryGetInt32(out var value))
+        if (!root.TryGetProperty(name, out var prop) || prop.ValueKind != JsonValueKind.Number)
         {
-            return value;
+            return null;
+        }
+
+        if (prop.TryGetInt64(out var i64))
+        {
+            return (int)Math.Clamp(i64, MiniSettings.MinRefreshIntervalSeconds, MiniSettings.MaxRefreshIntervalSeconds);
+        }
+
+        if (prop.TryGetDouble(out var d) && !double.IsNaN(d))
+        {
+            var truncated = Math.Truncate(d);
+            if (truncated <= MiniSettings.MinRefreshIntervalSeconds)
+            {
+                return MiniSettings.MinRefreshIntervalSeconds;
+            }
+
+            if (truncated >= MiniSettings.MaxRefreshIntervalSeconds)
+            {
+                return MiniSettings.MaxRefreshIntervalSeconds;
+            }
+
+            return (int)truncated;
         }
 
         return null;
