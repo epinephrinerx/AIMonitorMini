@@ -43,6 +43,7 @@ public partial class App : System.Windows.Application
     private System.Threading.Timer? _tooltipTimer;
     private bool _refreshing;
     private Func<Task>? _queuedRefresh;
+    private bool _queuedRefreshIsFull;
     private bool _trayStarted;
     private bool _flashOpen;
     private LoginWindow? _loginWindow;
@@ -66,14 +67,12 @@ public partial class App : System.Windows.Application
                 if (args.OpenFlash)
                 {
                     var until = DateTime.UtcNow.AddSeconds(5);
-                    var signaled = false;
                     while (DateTime.UtcNow < until)
                     {
-                        try { using var signal = EventWaitHandle.OpenExisting(FlashEventName); signal.Set(); signaled = true; break; }
+                        try { using var signal = EventWaitHandle.OpenExisting(FlashEventName); signal.Set(); break; }
                         catch (WaitHandleCannotBeOpenedException) { await Task.Delay(500); }
                         catch (UnauthorizedAccessException) { break; }
                     }
-                    if (!signaled) await _instance.NotifyExistingInstanceAsync(["--flash"]);
                 }
                 Shutdown(); return;
             }
@@ -97,10 +96,10 @@ public partial class App : System.Windows.Application
             _trayStarted = true;
             _timer = new System.Threading.Timer(_ => _ = Dispatcher.BeginInvoke(async () => await RefreshAsync()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             _tooltipTimer = new System.Threading.Timer(_ => _ = Dispatcher.BeginInvoke(UpdateTooltip), null, TimeSpan.Zero, TimeSpan.FromSeconds(2));
-            await RefreshAsync();
-            _timer.Change(TimeSpan.FromSeconds(_settings.RefreshIntervalSeconds), TimeSpan.FromSeconds(_settings.RefreshIntervalSeconds));
             _ = Task.Run(() => { while (!_stop.IsCancellationRequested) { if (_flashSignal!.WaitOne(500)) _ = Dispatcher.BeginInvoke(OpenFlash); } });
             if (args.OpenFlash) OpenFlash();
+            await RefreshAsync();
+            _timer.Change(TimeSpan.FromSeconds(_settings.RefreshIntervalSeconds), TimeSpan.FromSeconds(_settings.RefreshIntervalSeconds));
             var statuses = await _loginProvider.GetStatusesAsync(_snapshots, _stop.Token);
             if (FirstRunLoginPrompt.ShouldOpen(_settings, statuses)) OpenLogin();
             if (!_settings.LoginPromptShown) Save(_settings with { LoginPromptShown = true });
@@ -120,8 +119,7 @@ public partial class App : System.Windows.Application
     {
         if (_icon is null) return;
         var replacement = BuildMenu();
-        foreach (ToolStripItem item in previous.Items) item.Dispose();
-        previous.Items.Clear();
+        foreach (ToolStripItem item in previous.Items.Cast<ToolStripItem>().ToArray()) item.Dispose();
         while (replacement.Items.Count > 0)
         {
             var item = replacement.Items[0];
@@ -165,7 +163,7 @@ public partial class App : System.Windows.Application
         {
             _snapshots = await _refresh.RefreshAsync(new ProviderSnapshotRequest(), _stop.Token);
             BuildAndPublish();
-        });
+        }, isFull: true);
     }
     private async Task RefreshProviderAsync(string providerId)
     {
@@ -177,24 +175,29 @@ public partial class App : System.Windows.Application
             foreach (var pair in latest) merged[pair.Key] = pair.Value;
             _snapshots = merged;
             BuildAndPublish();
-        });
+        }, isFull: false);
     }
-    private async Task RunRefreshAsync(Func<Task> operation)
+    private async Task RunRefreshAsync(Func<Task> operation, bool isFull)
     {
-        if (_refreshing) { _queuedRefresh = operation; return; }
+        if (_refreshing)
+        {
+            if (isFull || !_queuedRefreshIsFull) { _queuedRefresh = operation; _queuedRefreshIsFull = isFull; }
+            return;
+        }
         _refreshing = true;
         try
         {
             do
             {
                 _queuedRefresh = null;
-                await operation();
-                if (_queuedRefresh is { } queued) operation = queued;
-                else break;
+                _queuedRefreshIsFull = false;
+                try { await operation(); }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { _log?.Error("Refresh failed", ex); }
+                if (_queuedRefresh is not { } queued) break;
+                operation = queued;
             } while (!_stop.IsCancellationRequested);
         }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { _log?.Error("Refresh failed", ex); }
         finally { _refreshing = false; }
     }
     private void BuildAndPublish()
