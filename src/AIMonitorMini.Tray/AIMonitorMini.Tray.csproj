@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>AIMonitorMini</AssemblyName>
+    <ApplicationIcon>..\..\assets\icon.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AIMonitorMini.Application\AIMonitorMini.Application.csproj" />
+    <ProjectReference Include="..\AIMonitorMini.Domain\AIMonitorMini.Domain.csproj" />
+    <ProjectReference Include="..\AIMonitorMini.Infrastructure\AIMonitorMini.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AIMonitorMini.Tray.Tests" />
+  </ItemGroup>
+
+</Project>
