@@ -489,6 +489,7 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
                     else if (_suspendDepth > 0 || !_enabled || _disposed)
                     {
                         _state = DisplayFeedState.Off;
+                        EnqueueBusyPortsChangedLocked([]);
                     }
 
                     EnqueueConnectAttemptCompletedLocked();
@@ -712,33 +713,56 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
         _pendingEvents.Enqueue(EventArgs.Empty);
     }
 
+    private bool _draining;
+
     private void DrainPendingEvents()
     {
-        List<object>? pending = null;
         lock (_gate)
         {
-            if (_pendingEvents.Count > 0)
+            if (_draining)
             {
-                pending = [.. _pendingEvents];
-                _pendingEvents.Clear();
+                return;
+            }
+
+            _draining = true;
+        }
+
+        try
+        {
+            while (true)
+            {
+                List<object>? pending = null;
+                lock (_gate)
+                {
+                    if (_pendingEvents.Count == 0)
+                    {
+                        _draining = false;
+                        return;
+                    }
+
+                    pending = [.. _pendingEvents];
+                    _pendingEvents.Clear();
+                }
+
+                foreach (var item in pending)
+                {
+                    switch (item)
+                    {
+                        case IReadOnlyList<string> busyPorts:
+                            RaiseBusyPortsChanged(busyPorts);
+                            break;
+                        case EventArgs:
+                            RaiseConnectAttemptCompleted();
+                            break;
+                    }
+                }
             }
         }
-
-        if (pending is null)
+        finally
         {
-            return;
-        }
-
-        foreach (var item in pending)
-        {
-            switch (item)
+            lock (_gate)
             {
-                case IReadOnlyList<string> busyPorts:
-                    RaiseBusyPortsChanged(busyPorts);
-                    break;
-                case EventArgs:
-                    RaiseConnectAttemptCompleted();
-                    break;
+                _draining = false;
             }
         }
     }

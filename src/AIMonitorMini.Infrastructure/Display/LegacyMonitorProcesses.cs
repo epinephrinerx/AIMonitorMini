@@ -134,23 +134,46 @@ public sealed class LegacyMonitorProcesses : ILegacyMonitorProcesses
     {
         foreach (var target in targets)
         {
-            try
+            if (IsTargetStillRunning(target))
             {
-                using var process = TryGetValidatedProcess(target);
-                if (process is not null)
-                {
-                    return false;
-                }
-            }
-            catch (Exception)
-            {
-                // Treat unreadable process as still running or exited? If we can't verify it exited,
-                // be conservative and return false so we don't falsely report success on access denied.
                 return false;
             }
         }
 
         return true;
+    }
+
+    private static bool IsTargetStillRunning(LegacyMonitorProcess target)
+    {
+        Process? process = null;
+        try
+        {
+            process = Process.GetProcessById(target.ProcessId);
+            if (process.HasExited)
+            {
+                return false;
+            }
+
+            if (!string.Equals(process.ProcessName, ProcessName, StringComparison.OrdinalIgnoreCase)
+                || process.StartTime.ToUniversalTime() != target.StartTimeUtc)
+            {
+                return false;
+            }
+
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch (Exception)
+        {
+            return true;
+        }
+        finally
+        {
+            process?.Dispose();
+        }
     }
 
     private static Process? TryGetValidatedProcess(LegacyMonitorProcess target)
