@@ -1,8 +1,9 @@
-﻿namespace AIMonitorMini.Infrastructure.Providers.Claude;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/Claude/ClaudeCredentialPathResolver.cs
+namespace AIMonitorMini.Infrastructure.Providers.Claude;
 
 /// <summary>
 /// Resolves the on-disk location of Claude Code's credentials file. Deterministic from its explicit
-/// inputs only â€” it never reads an environment variable or the real user profile itself, and never
+/// inputs only — it never reads an environment variable or the real user profile itself, and never
 /// expands (<c>~</c>, environment tokens) or writes the path it computes. The caller supplies
 /// whatever <c>CLAUDE_CONFIG_DIR</c> override and profile directory are appropriate for its context
 /// (production composition root vs. a test's temp directory).

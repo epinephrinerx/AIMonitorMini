@@ -1,8 +1,9 @@
-﻿namespace AIMonitorMini.Infrastructure.Providers.OpenAI;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/CodexAuthPathResolver.cs
+namespace AIMonitorMini.Infrastructure.Providers.OpenAI;
 
 /// <summary>
 /// Resolves the on-disk location of Codex CLI's auth file. Deterministic from its explicit inputs
-/// only â€” it never reads an environment variable or the real user profile itself, and never expands
+/// only — it never reads an environment variable or the real user profile itself, and never expands
 /// (<c>~</c>, environment tokens) or writes the path it computes. The caller supplies whatever
 /// <c>CODEX_HOME</c> override and profile directory are appropriate for its context (production
 /// composition root vs. a test's temp directory).

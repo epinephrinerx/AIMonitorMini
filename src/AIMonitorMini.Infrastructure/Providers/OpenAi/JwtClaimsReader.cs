@@ -1,11 +1,12 @@
-﻿using System.Text.Json;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/JwtClaimsReader.cs
+using System.Text.Json;
 
 namespace AIMonitorMini.Infrastructure.Providers.OpenAI;
 
 /// <summary>
 /// Decodes a JWT payload for display only, matching the Python baseline: there is no signature
 /// verification here. The payload is base64url, not encryption, and this reads it purely to show
-/// which account is signed in â€” a forged or self-signed token decodes exactly as well as a
+/// which account is signed in — a forged or self-signed token decodes exactly as well as a
 /// legitimate one, which is acceptable only because nothing in this codebase treats the result as an
 /// authenticated fact; it is shown or silently ignored, never used to authorize anything.
 /// </summary>

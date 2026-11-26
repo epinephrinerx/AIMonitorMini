@@ -1,4 +1,5 @@
-﻿namespace AIMonitorMini.Infrastructure.Providers.Agy;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/Agy/AgyUsageException.cs
+namespace AIMonitorMini.Infrastructure.Providers.Agy;
 
 public enum AgyErrorKind
 {

@@ -47,6 +47,21 @@ internal static class P2Adapter
             codexExecutableLookup: () => env.PathDirectories
                 .Select(d => Path.Combine(d, "codex.exe")).FirstOrDefault(env.Files.Contains));
 
+    /// <summary>Default Codex locator (PATH + %LOCALAPPDATA%\OpenAI\Codexin) with an empty PATH.</summary>
+    public static ILoginStatusProvider CreateLoginProviderWithDefaultCodexLocator(ICodexOAuthReader codex)
+        => new LoginStatusProvider(
+            UserProfile,
+            new FakeClock(Now),
+            pathLookup: () => string.Empty,
+            claudeCredentialReader: new NullClaudeReader(),
+            codexOAuthReader: codex);
+
+    private sealed class NullClaudeReader : IClaudeCredentialReader
+    {
+        public Task<ClaudeCredentialReadResult> ReadAsync(string path, IClock clock, CancellationToken cancellationToken) =>
+            Task.FromResult(ClaudeCredentialReadResult.Missing(path));
+    }
+
     public static async Task<IReadOnlyDictionary<string, LoginStatus>> GetAll(
         ILoginStatusProvider provider, IReadOnlyDictionary<string, ProviderSnapshot>? latest = null)
     {
@@ -66,9 +81,38 @@ internal static class P2Adapter
             return true;
         });
 
-    public static IProviderQuotaClient CreateClaudeClient(IClaudeCredentialReader reader) =>
+    public static IProviderQuotaClient CreateClaudeClient(IClaudeCredentialReader reader, TimeSpan? timeout = null) =>
         new ClaudeLiveQuotaClient(
-            new HttpClient(new ThrowingHandler()), null, UserProfile, new FakeClock(Now), reader);
+            new HttpClient(new ThrowingHandler()), null, UserProfile, new FakeClock(Now), reader, timeout);
+
+    /// <summary>Codex client with an injected credential reader and executable locator (null = no executable).</summary>
+    public static IProviderQuotaClient CreateCodexClient(
+        ICodexOAuthReader reader, Func<string?> executableLocator, DateTimeOffset now,
+        ICodexAppServerLauncher? launcher = null) =>
+        new OpenAiLiveQuotaClient(
+            new FakeClock(now), @"C:\FakeUser\.codex", reader, launcher ?? new ThrowingLauncher(), executableLocator);
+
+    /// <summary>Launcher returning a canned rate-limits JSON document (no process is started).</summary>
+    public static ICodexAppServerLauncher CreateLauncherReturning(string rateLimitsJson) =>
+        new CannedLauncher(rateLimitsJson);
+
+    private sealed class CannedLauncher(string json) : ICodexAppServerLauncher
+    {
+        public Task<CodexAppServerResult> RunAsync(
+            OpenAiCredential credential, bool includeHistory, CancellationToken cancellationToken)
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            return Task.FromResult(new CodexAppServerResult(doc.RootElement.Clone(), null, null));
+        }
+    }
+
+    /// <summary>
+    /// SPEC K39.4 fixed AGY error texts. Looks up public const fields on AgyQuotaClient (assumed names
+    /// NotInstalledMessage / TimeoutMessage / InvalidResponseMessage / RateLimitedMessage); falls back to the
+    /// 2.0 literals until the constants exist.
+    /// </summary>
+    public static string AgyMessage(string constName, string fallback) =>
+        typeof(AgyQuotaClient).GetField(constName)?.GetRawConstantValue() as string ?? fallback;
 
     public static IProviderQuotaClient CreateCodexClient(string codexHome, DateTimeOffset now) =>
         new OpenAiLiveQuotaClient(

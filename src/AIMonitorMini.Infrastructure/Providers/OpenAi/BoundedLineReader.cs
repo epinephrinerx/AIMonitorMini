@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/BoundedLineReader.cs
+using System.Text;
 
 namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
 

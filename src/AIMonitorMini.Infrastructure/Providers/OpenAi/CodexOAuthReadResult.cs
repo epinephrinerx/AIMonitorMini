@@ -1,4 +1,5 @@
-﻿namespace AIMonitorMini.Infrastructure.Providers.OpenAI;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/CodexOAuthReadResult.cs
+namespace AIMonitorMini.Infrastructure.Providers.OpenAI;
 
 /// <summary>Outcome of trying to read Codex's ChatGPT OAuth login from its auth file.</summary>
 public enum CodexOAuthStatus

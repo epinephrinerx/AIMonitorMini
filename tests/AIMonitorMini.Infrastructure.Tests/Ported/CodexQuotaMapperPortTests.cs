@@ -1,6 +1,6 @@
 using System.Text.Json;
 using AIMonitorMini.Domain;
-using AIMonitorMini.Infrastructure.Providers.OpenAI;
+using AIMonitorMini.Infrastructure.Providers.OpenAi;
 
 namespace AIMonitorMini.Infrastructure.Tests.Ported;
 

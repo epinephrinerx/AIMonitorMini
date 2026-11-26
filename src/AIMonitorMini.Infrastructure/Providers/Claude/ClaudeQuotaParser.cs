@@ -1,4 +1,5 @@
-﻿using System.Collections.ObjectModel;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/Claude/ClaudeQuotaParser.cs
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text.Json;
 using AIMonitorMini.Domain;
@@ -8,7 +9,7 @@ namespace AIMonitorMini.Infrastructure.Providers.Claude;
 /// <summary>
 /// Parses a Claude OAuth usage payload (the shape returned by `/api/oauth/usage`) into the
 /// provider-neutral <see cref="Meter"/> contract. Performs no I/O beyond reading the caller-supplied
-/// JSON â€” no HTTP, credential, or filesystem access happens here.
+/// JSON — no HTTP, credential, or filesystem access happens here.
 /// </summary>
 public static class ClaudeQuotaParser
 {
@@ -67,7 +68,7 @@ public static class ClaudeQuotaParser
         catch (JsonException)
         {
             // The underlying JsonException may quote fragments of the offending payload text, so it
-            // is never attached as an inner exception â€” only this fixed message is safe to log.
+            // is never attached as an inner exception — only this fixed message is safe to log.
             throw new ClaudeQuotaParseException("Claude quota payload is not valid JSON.");
         }
     }
@@ -292,7 +293,7 @@ public static class ClaudeQuotaParser
     /// Accepts UTC `Z`, an explicit offset, or a naive ISO value (treated as UTC, matching the
     /// Python baseline). Every valid result is normalized to offset zero (matching Python's
     /// `astimezone(UTC)`) while the represented instant is preserved. Missing, empty, or
-    /// unreadable input becomes <see langword="null"/> â€” never the local machine time zone.
+    /// unreadable input becomes <see langword="null"/> — never the local machine time zone.
     /// </summary>
     private static DateTimeOffset? ParseTimestamp(string? value)
     {

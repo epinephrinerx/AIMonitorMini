@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/OpenAiCredential.cs
+using System.Diagnostics;
 
 namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
 
@@ -8,7 +9,6 @@ namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
 public enum OpenAiCredentialKind
 {
     OAuth,
-    ApiKey,
 }
 
 /// <summary>
