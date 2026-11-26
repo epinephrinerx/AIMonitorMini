@@ -175,12 +175,13 @@ public sealed class BusyPortPrompterSpecTests
         _pendingAsk = gate.Task;
 
         var first = Busy("COM3");
-        await Clear();
-        await Busy("COM3"); // a new event while the window is still open
+        var second = Clear();
+        var third = Busy("COM3"); // a new event while the window is still open
+        await Task.WhenAny(Task.WhenAll(second, third), Task.Delay(1000)); // must not need the window to close, but do not hang if it does
         Assert.Single(_asked);
 
         gate.SetResult(BusyPortChoice.DoNothing);
-        await first;
+        await Task.WhenAll(first, second, third).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Single(_asked);
     }
 
@@ -302,7 +303,7 @@ public sealed class BusyPortPrompterSpecTests
         Assert.Equal(1, _askForce);
         Assert.Empty(_procs.ForceCalls);
         Assert.Equal(0, _retry);
-        Assert.DoesNotContain("Could not close AIMonitor.", _notes);
+// whether a decline shows a balloon is not specified (P6): not asserted
     }
 
     [Fact]

@@ -1,5 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using Button = System.Windows.Controls.Button;
+using HorizontalAlignment = System.Windows.HorizontalAlignment;
+using SystemColors = System.Windows.SystemColors;
 using AIMonitorMini.Application.Flashing;
 using AIMonitorMini.Application.Login;
 using AIMonitorMini.Tray;
