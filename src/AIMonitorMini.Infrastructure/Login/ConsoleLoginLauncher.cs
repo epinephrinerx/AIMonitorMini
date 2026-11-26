@@ -9,7 +9,7 @@ public sealed class ConsoleLoginLauncher : ILoginLauncher
     private readonly Func<ProcessStartInfo, bool> _start;
     public ConsoleLoginLauncher(Func<ProcessStartInfo, bool>? start = null) => _start = start ?? Start;
 
-    public bool TryLaunch(LoginCommand command)
+    public bool TryLaunch(LoginCommand? command)
     {
         var arguments = LoginCommandLine.Build(command);
         if (arguments is null) return false;

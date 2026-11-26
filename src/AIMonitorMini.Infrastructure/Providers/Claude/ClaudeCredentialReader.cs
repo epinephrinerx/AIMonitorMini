@@ -4,7 +4,7 @@ using AIMonitorMini.Application.Time;
 namespace AIMonitorMini.Infrastructure.Providers.Claude;
 
 /// <summary>
-/// Pure parsing of Claude Code's credentials JSON, with no file or network I/O of its own â€” that is
+/// Pure parsing of Claude Code's credentials JSON, with no file or network I/O of its own — that is
 /// <see cref="ClaudeCredentialFileReader"/>'s job. Kept separate so the parsing rules (expiry
 /// normalization, token validation) are testable without touching a filesystem at all. Every
 /// expected failure (malformed content, missing/blank/unsafe token, expired token) is reported
@@ -12,7 +12,7 @@ namespace AIMonitorMini.Infrastructure.Providers.Claude;
 /// </summary>
 public static class ClaudeCredentialReader
 {
-    /// <summary>Values above this are epoch milliseconds rather than seconds â€” matches the Python
+    /// <summary>Values above this are epoch milliseconds rather than seconds — matches the Python
     /// baseline's "past ~year 2286 in seconds is really milliseconds" heuristic.</summary>
     private const long MillisecondEpochThreshold = 10_000_000_000;
 

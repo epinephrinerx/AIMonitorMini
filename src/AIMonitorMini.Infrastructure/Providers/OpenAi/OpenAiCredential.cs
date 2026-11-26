@@ -8,7 +8,6 @@ namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
 public enum OpenAiCredentialKind
 {
     OAuth,
-    ApiKey,
 }
 
 /// <summary>

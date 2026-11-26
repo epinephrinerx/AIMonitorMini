@@ -4,7 +4,7 @@ using AIMonitorMini.Application.Time;
 namespace AIMonitorMini.Infrastructure.Providers.OpenAI;
 
 /// <summary>
-/// Pure parsing of Codex CLI's auth JSON, with no file or network I/O of its own â€” that is
+/// Pure parsing of Codex CLI's auth JSON, with no file or network I/O of its own — that is
 /// <see cref="CodexOAuthFileReader"/>'s job. Kept separate so the parsing rules (claim extraction,
 /// expiry normalization, token validation) are testable without touching a filesystem at all. Every
 /// expected failure (malformed content, missing/blank/unsafe token, expired token) is reported
@@ -13,12 +13,12 @@ namespace AIMonitorMini.Infrastructure.Providers.OpenAI;
 /// Only the ChatGPT OAuth shape (<c>tokens.access_token</c>) is discovered here. Codex CLI can also
 /// store a plain API key at the auth file's top level (<c>OPENAI_API_KEY</c>); this slice treats that
 /// possibility as an injected candidate the caller supplies directly
-/// (<see cref="OpenAiApiKeyCandidate.CliKey"/>) rather than a second output of this parser, so there
+/// (<see cref="CodexOAuthCredential"/>) rather than a second output of this parser, so there
 /// is exactly one way to represent "a Codex OAuth login was discovered".
 /// </summary>
 public static class CodexOAuthParser
 {
-    /// <summary>Values above this are epoch milliseconds rather than seconds â€” matches the baseline's
+    /// <summary>Values above this are epoch milliseconds rather than seconds — matches the baseline's
     /// "past ~year 2286 in seconds is really milliseconds" heuristic, applied here to the JWT
     /// <c>exp</c> claim the same way the baseline applies it to Claude's <c>expiresAt</c> field.</summary>
     private const long MillisecondEpochThreshold = 10_000_000_000;
@@ -128,7 +128,7 @@ public static class CodexOAuthParser
     }
 
     /// <summary>Codex's access token carries the ChatGPT account ID one level deep, under the
-    /// <c>https://api.openai.com/auth</c> claim â€” used only as a fallback when <c>tokens.account_id</c>
+    /// <c>https://api.openai.com/auth</c> claim — used only as a fallback when <c>tokens.account_id</c>
     /// itself is absent.</summary>
     private static string? ChatGptAccountIdClaim(JsonElement? accessClaims)
     {

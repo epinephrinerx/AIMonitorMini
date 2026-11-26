@@ -13,7 +13,7 @@ public static class ClaudeDetection
 
     /// <summary>
     /// <c>subscriptionType</c> comes straight from the credentials file, which this app never wrote
-    /// and does not fully trust â€” a corrupted or tampered file could stuff the access token or other
+    /// and does not fully trust — a corrupted or tampered file could stuff the access token or other
     /// arbitrary text into it. Only these known Claude plan labels are allowed to surface in
     /// <see cref="DetectionInfo.Account"/>; anything else maps to an empty account rather than
     /// echoing untrusted metadata.

@@ -1,8 +1,9 @@
 using AIMonitorMini.Application.Login;
 using AIMonitorMini.Application.Time;
 using AIMonitorMini.Domain;
+using AIMonitorMini.Infrastructure.Providers.Agy;
 using AIMonitorMini.Infrastructure.Providers.Claude;
-using AIMonitorMini.Infrastructure.Providers.OpenAi;
+using AIMonitorMini.Infrastructure.Providers.OpenAI;
 
 namespace AIMonitorMini.Infrastructure.Tests.Spec.P2;
 
@@ -136,7 +137,7 @@ public sealed class LoginStatusSpecTests
         var s = all["claude"];
         Assert.Equal(LoginState.ToolMissing, s.State); // SPEC V6
         Assert.Null(s.LoginCommand); // SPEC V6: ToolMissing -> LoginCommand null
-        Assert.Contains("claude", s.Detail, StringComparison.OrdinalIgnoreCase); // names the tool
+        Assert.Equal("Claude Code CLI (claude) was not found.", s.Detail); // SPEC K30.8
         AssertNoSecrets(s);
     }
 
@@ -186,7 +187,7 @@ public sealed class LoginStatusSpecTests
         var s = all["openai"];
         Assert.Equal(LoginState.ToolMissing, s.State); // SPEC V6: locator first
         Assert.Null(s.LoginCommand);
-        Assert.Contains("codex", s.Detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("Codex CLI (codex) was not found.", s.Detail); // SPEC K30.8
         AssertNoSecrets(s);
         AssertNoForbiddenCodexWords(s.Detail);
     }
@@ -236,7 +237,64 @@ public sealed class LoginStatusSpecTests
         var s = all["agy"];
         Assert.Equal(LoginState.ToolMissing, s.State); // SPEC V6: tool check precedes snapshot
         Assert.Null(s.LoginCommand);
-        Assert.Contains("agy", s.Detail, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("AGY CLI (agy) was not found.", s.Detail); // SPEC K30.8
+    }
+
+    [Fact]
+    public async Task Agy_tool_missing_ignores_the_old_snapshots_error_text()
+    {
+        var all = await Query(EnvWith(), latest: Agy(AgyFailed(DetectionState.NotConnected, "stale error text")));
+
+        // SPEC K30.8: ToolMissing does not use the old snapshot's Detail.
+        Assert.Equal(LoginState.ToolMissing, all["agy"].State);
+        Assert.Equal("AGY CLI (agy) was not found.", all["agy"].Detail);
+    }
+
+    [Fact]
+    public async Task Agy_ok_snapshot_without_detection_is_SignedIn()
+    {
+        var all = await Query(EnvWith(AgyExe), latest: Agy(new ProviderSnapshot("agy", configured: true)));
+
+        Assert.Equal(LoginState.SignedIn, all["agy"].State); // SPEC K30.8: snapshot.Ok -> SignedIn even if Detection null
+    }
+
+    [Theory]
+    [InlineData("AGY CLI is not available or not signed in. Install and sign in to AGY, then refresh.")]
+    [InlineData("Refresh failed")]
+    [InlineData("Timed out")]
+    public async Task Agy_known_safe_messages_pass_through_as_detail(string error)
+    {
+        var all = await Query(EnvWith(AgyExe), latest: Agy(AgyFailed(DetectionState.NotConnected, error)));
+
+        Assert.Equal(error, all["agy"].Detail); // SPEC K30.8
+    }
+
+    [Fact]
+    public async Task Agy_unknown_error_text_is_replaced_by_the_actionable_error()
+    {
+        var all = await Query(
+            EnvWith(AgyExe),
+            latest: Agy(AgyFailed(DetectionState.NotConnected, @"boom user@example.com C:\Users\x\secret.json")));
+
+        // SPEC K30.8: unknown text never reaches Detail (G6); AgyQuotaClient.ActionableError is used instead.
+        Assert.Equal(AgyQuotaClient.ActionableError, all["agy"].Detail);
+        Assert.DoesNotContain("user@example.com", all["agy"].Detail);
+    }
+
+    [Theory]
+    [InlineData("claude", "claude.exe")]
+    [InlineData("agy", "agy.exe")]
+    public async Task Relative_path_entries_are_skipped_when_locating_tools(string id, string exe)
+    {
+        var env = new P2Adapter.Env();
+        env.PathDirectories.Add("bin");
+        env.WithFile(Path.Combine("bin", exe));
+
+        var all = await Query(env);
+
+        // SPEC K30.8: PATH entries that are not absolute are skipped.
+        Assert.Equal(LoginState.ToolMissing, all[id].State);
+        Assert.Null(all[id].LoginCommand);
     }
 
     [Theory]
@@ -275,21 +333,21 @@ public sealed class LoginStatusSpecTests
     [Fact]
     public async Task Agy_limited_is_Unknown_with_error_as_detail()
     {
-        var all = await Query(EnvWith(AgyExe), latest: Agy(AgyFailed(DetectionState.Limited, "AGY usage checks are temporarily limited.")));
+        var all = await Query(EnvWith(AgyExe), latest: Agy(AgyFailed(DetectionState.Limited, "Timed out")));
 
         var s = all["agy"];
         Assert.Equal(LoginState.Unknown, s.State); // SPEC K3
-        Assert.Equal("AGY usage checks are temporarily limited.", s.Detail); // SPEC K3: Detail = Error
+        Assert.Equal("Timed out", s.Detail); // SPEC K3: Detail = Error
     }
 
     [Fact]
     public async Task Agy_not_connected_is_NotSignedIn_with_error_as_detail_and_login_command()
     {
-        var all = await Query(EnvWith(AgyExe), latest: Agy(AgyFailed(DetectionState.NotConnected, "AGY CLI is not available or not signed in.")));
+        var all = await Query(EnvWith(AgyExe), latest: Agy(AgyFailed(DetectionState.NotConnected, AgyQuotaClient.ActionableError)));
 
         var s = all["agy"];
         Assert.Equal(LoginState.NotSignedIn, s.State); // SPEC K3
-        Assert.Equal("AGY CLI is not available or not signed in.", s.Detail);
+        Assert.Equal(AgyQuotaClient.ActionableError, s.Detail);
         Assert.NotNull(s.LoginCommand);
         Assert.Equal(AgyExe, s.LoginCommand!.ExecutablePath);
         Assert.Empty(s.LoginCommand.Arguments); // SPEC K16: AGY []

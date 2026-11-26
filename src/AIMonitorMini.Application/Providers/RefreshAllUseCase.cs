@@ -1,4 +1,4 @@
-using AIMonitorMini.Application.Time;
+﻿using AIMonitorMini.Application.Time;
 using AIMonitorMini.Domain;
 
 namespace AIMonitorMini.Application.Providers;
@@ -38,16 +38,26 @@ public sealed class RefreshAllUseCase
     {
         using var timeout = new CancellationTokenSource(_perClientTimeout);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(callerToken, timeout.Token);
-        try { return (registration.Id, await registration.Client.GetSnapshotAsync(request, linked.Token).ConfigureAwait(false)); }
-        catch (OperationCanceledException) when (callerToken.IsCancellationRequested) { throw; }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        Task<ProviderSnapshot> operation;
+        try { operation = registration.Client.GetSnapshotAsync(request, linked.Token); }
+        catch (Exception) { callerToken.ThrowIfCancellationRequested(); return (registration.Id, Failed(registration.Id)); }
+
+        var delay = Task.Delay(_perClientTimeout, callerToken);
+        var completed = await Task.WhenAny(operation, delay).ConfigureAwait(false);
+        callerToken.ThrowIfCancellationRequested();
+        if (completed != operation)
         {
+            _ = operation.ContinueWith(t => _ = t.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             return (registration.Id, new ProviderSnapshot(registration.Id, configured: true, error: "Timed out", fetchedAt: _clock.UtcNow));
         }
-        catch (Exception)
-        {
-            callerToken.ThrowIfCancellationRequested();
-            return (registration.Id, new ProviderSnapshot(registration.Id, configured: true, error: "Refresh failed", fetchedAt: _clock.UtcNow));
-        }
+
+        try { return (registration.Id, await operation.ConfigureAwait(false)); }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        { return (registration.Id, new ProviderSnapshot(registration.Id, configured: true, error: "Timed out", fetchedAt: _clock.UtcNow)); }
+        catch (Exception) { callerToken.ThrowIfCancellationRequested(); return (registration.Id, Failed(registration.Id)); }
     }
+
+    private ProviderSnapshot Failed(string id) =>
+        new(id, configured: true, error: "Refresh failed", fetchedAt: _clock.UtcNow);
 }

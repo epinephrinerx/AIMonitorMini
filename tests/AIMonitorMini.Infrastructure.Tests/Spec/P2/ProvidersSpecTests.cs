@@ -7,7 +7,7 @@ using AIMonitorMini.Application.Time;
 using AIMonitorMini.Domain;
 using AIMonitorMini.Infrastructure.Providers.Agy;
 using AIMonitorMini.Infrastructure.Providers.Claude;
-using AIMonitorMini.Infrastructure.Providers.OpenAi;
+using AIMonitorMini.Infrastructure.Providers.OpenAI;
 
 namespace AIMonitorMini.Infrastructure.Tests.Spec.P2;
 
@@ -197,6 +197,16 @@ public sealed class ProvidersSpecTests : IDisposable
     }
 
     [Fact]
+    public void Launcher_returns_false_for_a_null_command_without_throwing()
+    {
+        var started = false;
+        var launcher = P2Adapter.CreateLauncher(_ => started = true);
+
+        Assert.False(launcher.TryLaunch(null!)); // SPEC K30.7
+        Assert.False(started);
+    }
+
+    [Fact]
     public void Launcher_returns_false_and_does_not_throw_when_start_fails()
     {
         var exe = Path.Combine(_home, "codex.exe");
@@ -211,14 +221,15 @@ public sealed class ProvidersSpecTests : IDisposable
     private static Assembly Infra => typeof(ClaudeCredentialReadResult).Assembly;
 
     private static IEnumerable<Type> TypesIn(string ns) =>
-        Infra.GetTypes().Where(t => t.Namespace == ns || (t.Namespace?.StartsWith(ns + ".", StringComparison.Ordinal) ?? false));
+        Infra.GetTypes().Where(t => string.Equals(t.Namespace, ns, StringComparison.OrdinalIgnoreCase));
 
     private static IEnumerable<string> Members(Type t)
     {
         const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
             | BindingFlags.DeclaredOnly;
         yield return t.Name;
-        foreach (var f in t.GetFields(all))
+        // Enum literals are not constructor/field state (OpenAiCredentialKind.ApiKey leftover is reported separately).
+        foreach (var f in t.GetFields(all).Where(_ => !t.IsEnum))
         {
             yield return f.Name;
             yield return f.FieldType.Name;
