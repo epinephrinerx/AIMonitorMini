@@ -1,6 +1,6 @@
 # SPEC — AIMonitor Mini (R-MINI-001, R-MINI-002)
 
-ผู้เขียน: Coding Owner · สถานะ: ร่าง รอ Inspector ขั้น A · 2026-11-26
+ผู้เขียน: Coding Owner · สถานะ: **นิ่งแล้ว** — ผ่าน Inspector ขั้น A และปิดครบ 17 ข้อ (ดู §7 ซึ่งมีผลเหนือข้อความใน §0–§5 เมื่อขัดกัน) · 2026-11-26
 ต้นทางโค้ด: `D:\Dev\Apps\AIMonitor2.0` (อ่านอย่างเดียว ห้ามแก้) — เรียกย่อว่า **2.0**
 Protocol ของจอ: `https://github.com/epinephrinerx/AIMonitor-ESP32/blob/main/docs/PROTOCOL.md` (v1)
 
@@ -64,9 +64,10 @@ Dependency direction: Tray → Infrastructure → Application → Domain · Appl
   public sealed record DisplayWindow(string Title, string Subtitle, double? Percent, Severity Severity,
       DateTimeOffset? ResetsAt, string? LockedReason, bool IsFiveHour);
   public sealed record DisplayReading(string ProviderId, string ProviderName, string Status,
-      IReadOnlyList<DisplayWindow> Windows, bool IsStale);
+      string Detail, IReadOnlyList<DisplayWindow> Windows, bool IsStale);
   ```
-- **D3 `ReadingsBuilder` (ใหม่ — รวม `ProviderTabViewModel.UpdateFromSnapshot` บรรทัด 622–690 กับ `TrayReadings.Build`
+  (`Detail` — เหตุผลสั้นที่ส่งเป็น `err` ดู K1)
+- **D3 `ReadingsBuilder` (ใหม่ — รวม `ProviderTabViewModel.UpdateFromSnapshot` บรรทัด 622–692 กับ `TrayReadings.Build`
   ของ 2.0):** `IReadOnlyList<DisplayReading> Build(IEnumerable<(string Id, string Name, ProviderSnapshot? Snapshot)>)`
   เป็น instance ที่จำ last-good ต่อ provider ไว้ภายใน
   - `DisplayWindow` หนึ่งตัวต่อ `Meter` ตามลำดับใน snapshot (ไม่เรียงใหม่): `Percent` = `Meter.Percent` (null คงเป็น null),
@@ -80,7 +81,7 @@ Dependency direction: Tray → Infrastructure → Application → Domain · Appl
     เฉพาะเมื่อ last-good มี ≥ 1 window · ไม่มี last-good → windows ว่าง, `IsStale = false`
 - **D4 `DisplayFrame` (ย้ายจาก Presentation ของ 2.0 มาที่ Application/Display, รับ `IReadOnlyList<DisplayReading>`):**
   เหมือน 2.0 ทุกค่าคงที่และกฎ (`Label`, `Fit`, ตัด window ท้ายจนบรรทัด ≤ 4000, 6 provider × 8 window) ·
-  `err` = `Fit(Status, 47)` เมื่อ Windows ว่าง ไม่งั้น `""` · `pct` = round(max(0, Percent), 1) หรือ `null` ·
+  `err` = `Fit(Detail, 47)` เมื่อ Windows ว่าง (เหมือน 2.0 ที่ใช้ `reading.Detail`) ไม่งั้น `""` · `pct` = round(max(0, Percent), 1) หรือ `null` ·
   `reset` = unix seconds หรือ 0 · `lock` = Fit(LockedReason ?? "", 31)
 - **D5 `MiniSettings` + `ISettingsStore`:**
   ```csharp
@@ -89,6 +90,7 @@ Dependency direction: Tray → Infrastructure → Application → Domain · Appl
       string DisplayPort = "auto";        // "auto" หรือ "COMn"
       bool StartWithWindows = false;
       string? LastFlashedFirmware = null; // เช่น "v0.2.0" (P4 เขียน)
+      bool LoginPromptShown = false;      // K4
   }
   ```
   เก็บที่ `%APPDATA%\AIMonitorMini\settings.json` (UTF-8, camelCase) · ไฟล์ไม่มี/อ่านไม่ได้/JSON เสีย → ใช้ค่าเริ่มต้น
@@ -124,8 +126,9 @@ Dependency direction: Tray → Infrastructure → Application → Domain · Appl
   ส่วน provider อื่นไม่กระทบ · คืน `IReadOnlyDictionary<string, ProviderSnapshot>`
 - **V6 `LoginState` + `ILoginStatusProvider` (Application port, Infrastructure implement):**
   ```csharp
-  public enum LoginState { Checking, SignedIn, NotSignedIn, Expired, ToolMissing }
-  public sealed record LoginStatus(string ProviderId, LoginState State, string Detail, string? LoginCommand);
+  public enum LoginState { Checking, SignedIn, NotSignedIn, Expired, ToolMissing, Unknown }
+  public sealed record LoginCommand(string ExecutablePath, IReadOnlyList<string> Arguments);
+  public sealed record LoginStatus(string ProviderId, LoginState State, string Detail, LoginCommand? LoginCommand);
   ```
   - Claude: อ่าน `ClaudeCredentialReader` (read-only) → Found = SignedIn · Expired = Expired · Missing/Invalid =
     NotSignedIn · ถ้าไม่ใช่ SignedIn และหา `claude` (`claude.exe`/`claude.cmd`) บน PATH และ `%USERPROFILE%\.local\bin`
@@ -137,8 +140,9 @@ Dependency direction: Tray → Infrastructure → Application → Domain · Appl
     (เปิด AGY แบบ interactive ซึ่งพาไป sign in)
   - ToolMissing → LoginCommand = null · Detail บอกชื่อเครื่องมือที่ต้องติดตั้ง
   - Detail ห้ามมี token, email หรือ path ของไฟล์ credential
-- **V7 `ILoginLauncher` (Application port):** `void Launch(string command)` — Infrastructure เปิด console ใหม่ด้วย
-  `cmd.exe /k <command>` (`UseShellExecute = true`) · ห้ามส่ง input ใด ๆ เข้า process นั้น · ห้ามรอผล
+- **V7 `ILoginLauncher` (Application port):** `bool TryLaunch(LoginCommand command)` — Infrastructure เปิด console ใหม่ด้วย
+  `cmd.exe /k <command>` (`UseShellExecute = true`) · ห้ามส่ง input ใด ๆ เข้า process นั้น · ห้ามรอผล · รายละเอียด quoting
+  และกรณีล้มอยู่ที่ K16
 
 ## 4. เฟส P3 — tray + หน้า Login (Writing Owner 2)
 
@@ -235,3 +239,73 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
 
 ## 6. นอก spec (ห้ามทำ)
 ดู "ไม่รวม" ของ R-MINI-001 และ R-MINI-002 ใน `Requirements.md` — ถ้าต้องตัดสินเรื่องที่ spec ไม่ได้เขียน ให้ถาม Coding Owner
+
+## 7. คำตัดสินของ Coding Owner ต่อ Inspector ขั้น A (2026-11-26)
+
+ที่มา: `artifacts/handoff/inspector-A.report.md` (ข้อ 1–17) · Kn ตรงกับข้อ n ของรายงาน · ข้อในหมวดนี้มีผลเหนือ §0–§5
+
+- **K1 เหตุผลบนจอ (D2–D4, P1):** `ReadingsBuilder` ตั้ง `Detail` ตามลำดับแรกที่ไม่ว่าง:
+  (1) snapshot null → `Checking...` · (2) `snapshot.Error` · (3) `snapshot.Detection?.Hint` · (4) `snapshot.SetupHint` ·
+  (5) `Status` — แล้วแทนอักขระควบคุม (`\r`, `\n`, `\t`) ด้วยช่องว่าง · timeout/throw ของ V5 มาในรูป `Error` จึงตกข้อ (2) ·
+  `err` ส่งเฉพาะเมื่อ `Windows` ว่าง (รวมกรณีไม่มี last-good) · stale ที่ยังมี window → `err = ""` ·
+  เทสต์ `DisplayFrame` ที่คัดลอกจาก 2.0 ยังใช้ได้ เพราะ 2.0 ก็เขียน `reading.Detail` ลง `err` — ต่างกันแค่ค่าที่ป้อนเข้า
+- **K2 คำแนะนำ Codex (V2, P2):** ใช้ค่าคงที่ใหม่ของ Mini แทน SetupHint ของ 2.0 ในทุก snapshot และทุก Detection.Hint ของ Codex:
+  `Sign in to Codex with your ChatGPT account (run "codex login"). AIMonitor Mini only reads that login.` ·
+  ข้อความใด ๆ ที่ Mini แสดงสำหรับ Codex ห้ามมีคำว่า `API key`, `Admin` หรือ `sk-` (มีเทสต์ assert ทั้งกรณีไม่มี login และหมดอายุ)
+- **K3 AGY login (V6, P2):** แปลงจาก snapshot ล่าสุดของ AGY: ไม่มี → `Checking` · `Ok` → `SignedIn` ·
+  `Detection.State == Limited` (rate limit / timeout / ข้อมูลใช้ไม่ได้) → `Unknown` (UI: `Couldn't check`, Detail = Error) ·
+  `NotConnected` → `NotSignedIn` (Detail = Error) · AGY CLI ไม่แยก "หมดอายุ" จาก "ยังไม่ login" ดังนั้น **AGY ไม่มีสถานะ
+  `Expired`** — login ที่หมดอายุแสดงเป็น `Not signed in` (จะแจ้งผู้ใช้ตอนตรวจรับเกณฑ์ข้อ 11) · Claude/Codex ไม่ใช้ `Unknown`
+- **K4 เปิด Login ครั้งแรก (T7, P3):** "ครั้งแรก" = launch ที่ `LoginPromptShown == false` · หลังได้สถานะครั้งแรกของ launch นั้น
+  ถ้าไม่มี provider ไหน `SignedIn` → เปิดหน้าต่าง Login · ไม่ว่าจะเปิดหรือไม่ ตั้ง `LoginPromptShown = true` แล้ว save ·
+  launch ถัดไปไม่เปิดเอง (ผู้ใช้เปิดเองได้จากเมนู `Login...`)
+- **K5 verify หลัง flash (F3, P4):** verify กับ **พอร์ตที่ผู้ใช้เลือก flash** เสมอ ไม่ใช่พอร์ตของ feed · ลำดับและผล:
+  1. `SuspendAsync` รอได้ 5 s · throw/เกินเวลา → ผล `Failed` ข้อความ `Could not pause the display feed.` และไม่รัน esptool
+  2. esptool ตาม K14
+  3. exit 0 → verify: ภายใน 15 s พยายามเปิดพอร์ตทุก 1 s (เปิดไม่ได้ให้ลองใหม่) เมื่อเปิดได้ส่ง `ping` ทุก 1 s อ่านบรรทัดจนเจอ
+     `pong aimonitor-cyd 1` · ครบ 15 s ไม่เจอ → `FlashedNoReply`
+  4. `finally`: ปิดพอร์ต verify (ถ้าเปิด) แล้ว `Resume()` **ทุกกรณี** รวมกรณี 1 — `Resume` ห้าม throw · เมื่อ feed เชื่อมต่อได้ใหม่
+     ส่งเฟรมล่าสุดหนึ่งครั้งทันที (D1)
+- **K6 network (G6):** ข้อยกเว้นเดียวนอก endpoint ของ provider คือ P4: `GET https://api.github.com/repos/epinephrinerx/AIMonitor-ESP32/releases/latest`
+  และดาวน์โหลด asset จาก `browser_download_url` ที่ขึ้นต้นด้วย `https://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/`
+  (redirect ของ GitHub ไปโดเมน asset ได้) · ส่งเฉพาะ header `User-Agent: AIMonitorMini/<ver>` และ `Accept` · เกิดเฉพาะเมื่อเปิด
+  หน้าต่าง Flash หรือกดปุ่ม · URL อื่นปฏิเสธ · สคริปต์ build ดาวน์โหลดได้เฉพาะ URL ใน `pins.json`
+- **K7 settings (D5, T4):** เมนู tray เพิ่ม `Refresh every` ▸ `1 min` / `3 min` / `5 min` / `15 min` (radio = 60/180/300/900 s;
+  ค่าในไฟล์ที่ไม่ตรงสี่ค่านี้แสดงรายการ `Custom (<n> s)` ที่ติ๊กไว้) · ตรวจทีละฟิลด์: ชนิดผิด → ค่าเริ่มต้นของฟิลด์นั้น ฟิลด์อื่นคงไว้ ·
+  `RefreshIntervalSeconds` clamp 30..86400 · `DisplayPort` ต้องเป็น `auto` หรือ `^COM[1-9][0-9]{0,2}$` (ไม่สนตัวพิมพ์ เก็บเป็น
+  `auto`/ตัวใหญ่) ไม่งั้น `auto` · save ล้ม → ค่าที่ใช้อยู่ในหน่วยความจำคงเป็นค่าใหม่ log ข้อผิดพลาด ไม่มี dialog ไม่ throw
+- **K8 countdown (T4):** `r = ResetsAt − now` · `r ≤ 0` → `now` · `r < 1 min` → `<1m` · `r < 1 h` → `{m}m` · `r < 24 h` → `{h}h {mm}m`
+  (mm สองหลัก) · ไม่งั้น `{d}d {hh}h` · ทุกหน่วยปัดลง (floor) · ตัวอย่าง: 59 s → `<1m` · 45 m 59 s → `45m` · 2 h 5 m → `2h 05m` ·
+  23 h 59 m 59 s → `23h 59m` · 24 h → `1d 00h` · 3 d 4 h 30 m → `3d 04h`
+- **K9 รอบ refresh (T1/T2/V5):** รอ client ทั้งสามจบหรือ timeout ก่อน แล้ว Build+Publish **ครั้งเดียว** ต่อรอบ (ไม่ publish ทีละ provider) ·
+  เกณฑ์ข้อ 3 เป็นการตรวจด้วยตาโดยผู้ใช้: เทียบเฉพาะ window ที่ทั้งสองแอปแสดง · % ต่างกันได้ไม่เกิน 1 จุด · เวลา reset ต่างกันได้
+  ไม่เกิน 60 s · ข้อมูล Admin/history/cost ของ 2.0 ไม่นับ
+- **K10 D1 กรณีขอบ:** `SuspendAsync` เพิ่ม depth ก่อน await · ถูก cancel ระหว่างรอ → throw `OperationCanceledException` แต่ depth
+  ยังนับ (ผู้เรียกต้อง `Resume` เอง; F3 ทำใน finally) · `Resume` ที่ depth 0 → ไม่ทำอะไร ไม่ throw · `Dispose` ระหว่าง suspend →
+  งานที่รออยู่จบปกติ และ `Resume`/`Configure` หลัง Dispose ไม่ทำอะไร · `Configure` หลายครั้งระหว่าง suspend → ค่าสุดท้ายชนะ และใช้เมื่อ
+  depth กลับเป็น 0 · ทุกเมธอดเรียกจาก thread ใดก็ได้ (lock ภายใน) · หลังเชื่อมต่อใหม่ส่งเฟรมล่าสุดครั้งเดียว แล้วต่อด้วย heartbeat ตามรอบเดิม
+- **K11 timeout ของ V5:** แต่ละ client ได้ token ที่ link กับของผู้เรียกและ `CancelAfter(60 s)` · ครบ 60 s → ยกเลิก token นั้น บันทึก
+  `Timed out` และไม่รอ client ต่อ (ผลที่มาช้าทิ้ง) · ผู้เรียก cancel → `RefreshAllUseCase` throw `OperationCanceledException`
+  ไม่คืนผลบางส่วน
+- **K12 สถานะจอและ --flash (T4/T9):** `Off` → `Display: Off` · `Searching` → `Display: Searching...` · `Connected` →
+  `Display: Connected (COMn)` · suspend depth > 0 → `Display: Paused (flashing)` (มาก่อนสถานะอื่น) · instance ที่สองกับ `--flash`:
+  เปิด EventWaitHandle แล้ว set · เปิดไม่ได้ ลองใหม่ทุก 500 ms นาน 5 s แล้วจบเงียบ ๆ (ไม่เปิด instance ซ้อน) · instance หลักได้สัญญาณ
+  ขณะหน้าต่าง Flash เปิดอยู่ → `Activate()` หน้าต่างเดิม ไม่เปิดใหม่
+- **K13 เลือกพอร์ต (F1):** การเลือกเป็นค่าแนะนำ · dropdown แสดงทุก COM ยกเว้น Bluetooth รูปแบบ `COMn — <Description>` และต่อท้าย
+  ` (ESP32 board?)` ถ้า IsLikelyBoard · บอร์ดน่าจะใช่หลายตัว → เลือกเลขพอร์ตน้อยสุดแล้วแสดง `More than one possible board found. Check the port.` ·
+  flash พอร์ตที่ไม่ใช่ IsLikelyBoard ได้เมื่อผู้ใช้เลือกเองและยืนยัน dialog เดิม
+- **K14 ผลของ esptool (F2/F3/F6):** ลำดับตัดสิน: ไม่มีไฟล์ esptool → `Failed` `esptool.exe is missing. Reinstall AIMonitor Mini.` ·
+  start ไม่ได้ → `Failed` `Could not start esptool.` · เกิน 180 s → kill ทั้ง process tree → `TimedOut` `Flashing timed out after 180 s.` ·
+  exit ≠ 0 และ log มี (ไม่สนตัวพิมพ์) `could not open port` / `PermissionError` / `Access is denied` → `PortBusy`
+  `The port is in use by another program. Close it and try again.` · exit ≠ 0 อื่น → `Failed` `esptool exited with code <n>.` ·
+  exit 0 → ตาม K5 (`Succeeded` / `FlashedNoReply` `Flashed, but the board did not answer. Unplug and replug it.`) ·
+  ทุกผล: ข้อความขึ้นบนหน้าต่าง + ต่อท้าย log · ปุ่มกลับมาใช้ได้ · feed resume (K5) · ระหว่าง flash เมนู `Exit` ถูกปิดไว้
+- **K15 firmware ออนไลน์ (F4–F6):** `tag_name` ต้องตรง `^v(\d+)\.(\d+)\.(\d+)$` และ asset ต้องชื่อเท่ากับ `aimonitor-cyd-<tag_name>.bin`
+  พอดี (จึงมีได้ตัวเดียว) ไม่งั้น `Latest release has no firmware file` · ไฟล์ใน cache ตรวจ SHA-256 กับ `digest` ปัจจุบัน **ทุกครั้ง**
+  ก่อนใช้ ไม่ตรง → ลบแล้วดาวน์โหลดใหม่ · `size` ของ asset > 8 MB หรือสตรีมเกิน 8 MB → หยุด ลบ `.part` แจ้ง
+  `Firmware file is too large; not flashing.` · ดาวน์โหลดขาด/ผิดพลาด → ลบ `.part` แจ้ง `Download failed: <สาเหตุสั้น>` · ทุกกรณียัง flash รุ่นที่แนบมาได้
+- **K16 Login launcher (V6/V7/T6):** `LoginCommand.ExecutablePath` ต้องเป็น absolute path ที่มีไฟล์อยู่จริงและไม่มีอักขระ `"&|<>^%`
+  (ไม่ผ่าน → `TryLaunch` คืน false) · `Arguments` มาจากชุดคงที่เท่านั้น: Claude `["auth","login"]` · Codex `["login"]` · AGY `[]` ·
+  บรรทัดคำสั่ง = `cmd.exe` + argument string `/k ""<exe>" <args คั่นด้วยช่องว่าง>"` · start ล้ม → false · UI เมื่อ false:
+  Detail ของแถวนั้นเป็น `Could not open a terminal.` และไม่เริ่มการตรวจทุก 5 s · ห้าม crash
+- **K17 (nit):** อ้างอิงช่วงบรรทัด 622–692 แล้วใน D3
