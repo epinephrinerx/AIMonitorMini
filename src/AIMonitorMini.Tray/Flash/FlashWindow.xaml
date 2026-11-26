@@ -115,6 +115,7 @@
                     Margin="0,8,0,0">
             <Button Content="Copy log"
                     Padding="10,4"
+                    IsEnabled="{Binding IsIdle}"
                     Click="OnCopyLogClick" />
         </StackPanel>
     </Grid>

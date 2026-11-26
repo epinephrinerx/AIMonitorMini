@@ -196,61 +196,85 @@ public sealed class FirmwareFlasher
         ISerialDisplayConnection? connection = null;
 
         var nextPingAt = _clock.UtcNow;
-        while (_clock.UtcNow < deadline)
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (_clock.UtcNow < nextPingAt)
+            while (_clock.UtcNow < deadline)
             {
-                await _delay.DelayAsync(nextPingAt - _clock.UtcNow, cancellationToken).ConfigureAwait(false);
-                continue;
-            }
+                cancellationToken.ThrowIfCancellationRequested();
 
-            nextPingAt = _clock.UtcNow + VerifyRetryInterval;
+                if (_clock.UtcNow < nextPingAt)
+                {
+                    await _delay.DelayAsync(nextPingAt - _clock.UtcNow, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
 
-            if (connection is null)
-            {
+                nextPingAt = _clock.UtcNow + VerifyRetryInterval;
+
+                if (connection is null)
+                {
+                    try
+                    {
+                        connection = _serialPort.Open(portName);
+                    }
+                    catch
+                    {
+                        await _delay.DelayAsync(VerifyRetryInterval, cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
+                }
+
                 try
                 {
-                    connection = _serialPort.Open(portName);
+                    connection.WriteLine(DisplayFeed.PingLine);
+                    string? line;
+                    while (_clock.UtcNow < nextPingAt &&
+                           (line = connection.ReadLine(nextPingAt - _clock.UtcNow)) is not null)
+                    {
+                        if (string.Equals(line.Trim(), DisplayFeed.ExpectedPong, StringComparison.Ordinal))
+                        {
+                            return (true, connection);
+                        }
+                    }
                 }
                 catch
                 {
-                    await _delay.DelayAsync(VerifyRetryInterval, cancellationToken).ConfigureAwait(false);
-                    continue;
+                    try
+                    {
+                        connection.Dispose();
+                    }
+                    catch
+                    {
+                        // Ignore dispose errors on retry.
+                    }
+
+                    connection = null;
                 }
             }
-
+        }
+        catch
+        {
             try
             {
-                connection.WriteLine(DisplayFeed.PingLine);
-                string? line;
-                while (_clock.UtcNow < nextPingAt &&
-                       (line = connection.ReadLine(nextPingAt - _clock.UtcNow)) is not null)
-                {
-                    if (string.Equals(line.Trim(), DisplayFeed.ExpectedPong, StringComparison.Ordinal))
-                    {
-                        return (true, connection);
-                    }
-                }
+                connection?.Dispose();
             }
             catch
             {
-                try
-                {
-                    connection.Dispose();
-                }
-                catch
-                {
-                    // Ignore dispose errors on retry.
-                }
-
-                connection = null;
+                // Best-effort cleanup on cancellation or error.
             }
 
+            throw;
         }
 
-        return (false, connection);
+        try
+        {
+            connection?.Dispose();
+        }
+        catch
+        {
+            // Best-effort cleanup when verification times out.
+        }
+
+        return (false, null);
     }
 
     private static bool IsPortBusy(string log)

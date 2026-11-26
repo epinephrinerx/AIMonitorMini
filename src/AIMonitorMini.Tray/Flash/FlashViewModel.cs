@@ -106,6 +106,7 @@ public sealed class FlashViewModel : INotifyPropertyChanged
             if (SetField(ref _isCheckingOnline, value))
             {
                 OnPropertyChanged(nameof(CanCheckOnline));
+                OnPropertyChanged(nameof(CanFlashOnline));
             }
         }
     }
@@ -116,6 +117,7 @@ public sealed class FlashViewModel : INotifyPropertyChanged
 
     public bool CanFlashOnline =>
         !IsFlashing &&
+        !IsCheckingOnline &&
         SelectedPort is not null &&
         _onlineRelease is not null &&
         (_bundled is null || _onlineRelease.Version.CompareTo(_bundled.Version) > 0);
@@ -148,13 +150,50 @@ public sealed class FlashViewModel : INotifyPropertyChanged
         private set => SetField(ref _logText, value);
     }
 
+    public void ReportError(string message)
+    {
+        StatusMessage = message;
+        AppendLog(message);
+    }
+
     public void RefreshPorts()
     {
-        var found = _deps.PortFinder.FindPorts();
+        IReadOnlyList<BoardPort> found;
+        var wmiFailed = false;
+        try
+        {
+            found = _deps.PortFinder.FindPorts();
+        }
+        catch (Exception ex)
+        {
+            wmiFailed = true;
+            AppendLog($"Port discovery failed: {ex.Message}");
+            try
+            {
+                found = System.IO.Ports.SerialPort.GetPortNames()
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+                    .Select(p => new BoardPort(p, p, false))
+                    .ToList();
+            }
+            catch
+            {
+                found = Array.Empty<BoardPort>();
+            }
+        }
+
         Ports.Clear();
         foreach (var port in found)
         {
             Ports.Add(port);
+        }
+
+        if (wmiFailed)
+        {
+            SelectedPort = null;
+            ShowDriverLinks = true;
+            PortWarning = "Could not list serial ports.";
+            return;
         }
 
         var likely = found.Where(p => p.IsLikelyBoard).ToList();
@@ -217,19 +256,21 @@ public sealed class FlashViewModel : INotifyPropertyChanged
 
     public async Task DownloadAndFlashOnlineAsync(CancellationToken cancellationToken = default)
     {
-        if (_onlineRelease is null || SelectedPort is null)
+        var release = _onlineRelease;
+        var port = SelectedPort;
+        if (release is null || port is null)
         {
             return;
         }
 
         IsFlashing = true;
         ProgressPercent = 0;
-        StatusMessage = $"Downloading {_onlineRelease.Version.Tag}...";
-        AppendLog($"Downloading {_onlineRelease.AssetName}...");
+        StatusMessage = $"Downloading {release.Version.Tag}...";
+        AppendLog($"Downloading {release.AssetName}...");
 
         try
         {
-            var download = await _deps.Downloader.DownloadAsync(_onlineRelease, _deps.AppVersion, cancellationToken);
+            var download = await _deps.Downloader.DownloadAsync(release, _deps.AppVersion, cancellationToken);
             if (!download.Success || string.IsNullOrEmpty(download.FilePath))
             {
                 StatusMessage = download.ErrorMessage ?? "Download failed.";
@@ -238,9 +279,9 @@ public sealed class FlashViewModel : INotifyPropertyChanged
             }
 
             await RunFlashCoreAsync(
-                SelectedPort.PortName,
+                port.PortName,
                 download.FilePath,
-                _onlineRelease.Version.Tag,
+                release.Version.Tag,
                 cancellationToken);
         }
         finally

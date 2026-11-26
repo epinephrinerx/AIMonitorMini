@@ -8,6 +8,13 @@ public sealed class EsptoolProcessRunner : IEsptoolRunner
 {
     public static readonly TimeSpan ProcessTimeout = TimeSpan.FromSeconds(180);
 
+    private readonly TimeSpan _timeout;
+
+    public EsptoolProcessRunner(TimeSpan? timeout = null)
+    {
+        _timeout = timeout ?? ProcessTimeout;
+    }
+
     public async Task<EsptoolRunResult> RunAsync(
         string esptoolPath,
         string portName,
@@ -78,7 +85,7 @@ public sealed class EsptoolProcessRunner : IEsptoolRunner
             var stderrTask = ReadStreamLinesAsync(process.StandardError, AppendLine, cancellationToken);
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(ProcessTimeout);
+            timeoutCts.CancelAfter(_timeout);
 
             var timedOut = false;
             try

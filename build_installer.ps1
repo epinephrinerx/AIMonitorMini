@@ -13,7 +13,8 @@ $RepoRoot = $PSScriptRoot
 function Get-AppVersion {
     $propsPath = Join-Path $RepoRoot "Directory.Build.props"
     [xml]$xml = Get-Content -Path $propsPath -Raw -Encoding UTF8
-    $version = $xml.Project.PropertyGroup.VersionPrefix | Where-Object { $_ } | Select-Object -First 1
+    $group = $xml.Project.PropertyGroup | Where-Object { $null -ne $_.PSObject.Properties['VersionPrefix'] } | Select-Object -First 1
+    $version = if ($group) { $group.VersionPrefix } else { $null }
     if ([string]::IsNullOrWhiteSpace($version)) {
         throw "Could not read VersionPrefix from Directory.Build.props"
     }
@@ -117,7 +118,7 @@ if (Test-Path $publishDir) {
 }
 
 $trayProj = Join-Path $RepoRoot "src\AIMonitorMini.Tray\AIMonitorMini.Tray.csproj"
-dotnet publish $trayProj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o $publishDir
+dotnet publish $trayProj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $publishDir
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 
 $esptoolDestDir = Join-Path $publishDir "tools\esptool"

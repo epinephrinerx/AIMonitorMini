@@ -20,7 +20,14 @@ public partial class FlashWindow : Window
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        await _viewModel.CheckOnlineAsync();
+        try
+        {
+            await _viewModel.CheckOnlineAsync();
+        }
+        catch (Exception ex)
+        {
+            HandleHandlerError("Check online failed", ex);
+        }
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)
@@ -39,43 +46,97 @@ public partial class FlashWindow : Window
 
     private void OnRefreshPortsClick(object sender, RoutedEventArgs e)
     {
-        _viewModel.RefreshPorts();
+        try
+        {
+            _viewModel.RefreshPorts();
+        }
+        catch (Exception ex)
+        {
+            HandleHandlerError("Refresh ports failed", ex);
+        }
     }
 
     private async void OnCheckOnlineClick(object sender, RoutedEventArgs e)
     {
-        await _viewModel.CheckOnlineAsync();
+        try
+        {
+            await _viewModel.CheckOnlineAsync();
+        }
+        catch (Exception ex)
+        {
+            HandleHandlerError("Check online failed", ex);
+        }
     }
 
     private async void OnFlashBundledClick(object sender, RoutedEventArgs e)
     {
-        if (!ConfirmFlash())
+        try
         {
-            return;
-        }
+            if (!ConfirmFlash())
+            {
+                return;
+            }
 
-        await _viewModel.FlashBundledAsync();
+            await _viewModel.FlashBundledAsync();
+        }
+        catch (Exception ex)
+        {
+            HandleHandlerError("Flash failed", ex);
+        }
     }
 
     private async void OnFlashOnlineClick(object sender, RoutedEventArgs e)
     {
-        if (!ConfirmFlash())
+        try
         {
-            return;
-        }
+            if (!ConfirmFlash())
+            {
+                return;
+            }
 
-        await _viewModel.DownloadAndFlashOnlineAsync();
+            await _viewModel.DownloadAndFlashOnlineAsync();
+        }
+        catch (Exception ex)
+        {
+            HandleHandlerError("Flash failed", ex);
+        }
     }
 
     private void OnCopyLogClick(object sender, RoutedEventArgs e)
     {
-        System.Windows.Clipboard.SetText(_viewModel.LogText);
+        try
+        {
+            System.Windows.Clipboard.SetText(_viewModel.LogText);
+        }
+        catch (Exception ex)
+        {
+            HandleHandlerError("Could not copy log", ex);
+        }
     }
 
     private void OnDriverLinkNavigate(object sender, RequestNavigateEventArgs e)
     {
-        Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
-        e.Handled = true;
+        try
+        {
+            Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
+            e.Handled = true;
+        }
+        catch (Exception ex)
+        {
+            HandleHandlerError("Could not open driver link", ex);
+        }
+    }
+
+    private void HandleHandlerError(string prefix, Exception ex)
+    {
+        var message = $"{prefix}: {ex.Message}";
+        _viewModel.ReportError(message);
+        System.Windows.MessageBox.Show(
+            this,
+            message,
+            "AIMonitor Mini",
+            MessageBoxButton.OK,
+            MessageBoxImage.Error);
     }
 
     private bool ConfirmFlash()
