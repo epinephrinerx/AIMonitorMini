@@ -51,9 +51,18 @@ internal static class TrayAdapter
         /// <summary>Invoked with the 1-based index of the delay that is about to complete.</summary>
         public Action<int>? OnDelay { get; set; }
 
+        /// <summary>When set, the next delays block on this gate (until completed) instead of completing instantly.</summary>
+        public TaskCompletionSource? Hold { get; set; }
+
         public Task DelayAsync(TimeSpan delay, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
+            if (Hold is { } gate)
+            {
+                Requested.Add(delay);
+                return gate.Task.WaitAsync(ct);
+            }
+
             if (Requested.Count > 5000)
             {
                 throw new InvalidOperationException("Polling never stopped (test guard).");
@@ -137,6 +146,14 @@ internal static class TrayAdapter
         {
             var r = Vm.Statuses.Single(x => x.ProviderId == providerId);
             return new Row(r.ProviderId, r.StatusText, r.Detail, r.Hint, r.CanLogIn);
+        }
+
+        /// <summary>Property names raised by the row of <paramref name="providerId"/> (null/empty = all changed).</summary>
+        public List<string?> Watch(string providerId)
+        {
+            var names = new List<string?>();
+            Vm.Statuses.Single(x => x.ProviderId == providerId).PropertyChanged += (_, e) => names.Add(e.PropertyName);
+            return names;
         }
 
         /// <summary>Lets a fire-and-forget poll loop drain (all fakes complete synchronously) and stop.</summary>
