@@ -124,6 +124,15 @@ internal sealed class FakeVerifyPort(Timeline t) : ISerialDisplayPort
 
     public Action<int>? OnPing { get; set; }
 
+    /// <summary>Virtual offset from the timeline start at which the board answers (delivered by the ReadLine that crosses it).</summary>
+    public TimeSpan? PongAt { get; set; }
+
+    public Action? OnPong { get; set; }
+    public Action? OnRead { get; set; }
+
+    /// <summary>When true every ReadLine runs OnRead and then throws an IOException (cable pulled).</summary>
+    public bool ThrowOnRead { get; set; }
+
     public string PongLine { get; set; } = "pong aimonitor-cyd 1";
     public string[] Preamble { get; set; } = [];
     public List<string> OpenAttempts { get; } = [];
@@ -159,9 +168,21 @@ internal sealed class FakeVerifyPort(Timeline t) : ISerialDisplayPort
             if (owner.PongOnPing == owner.Pings) { _queue.Enqueue(owner.PongLine); }
         }
 
+        private bool _pongDelivered;
+
         public string? ReadLine(TimeSpan timeout)
         {
+            owner.OnRead?.Invoke();
+            if (owner.ThrowOnRead) { throw new IOException("cable pulled"); }
             if (_queue.Count > 0) { return _queue.Dequeue(); }
+            if (owner.PongAt is { } at && !_pongDelivered && (t.UtcNow - t.Start) + timeout >= at)
+            {
+                _pongDelivered = true;
+                t.Advance(at - (t.UtcNow - t.Start)); // the answer arrives exactly at "at"
+                owner.OnPong?.Invoke();
+                return owner.PongLine;
+            }
+
             t.Advance(timeout);
             return null;
         }

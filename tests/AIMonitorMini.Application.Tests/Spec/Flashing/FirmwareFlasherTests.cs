@@ -355,4 +355,44 @@ public sealed class FirmwareFlasherTests
         Assert.Equal(1, h.Port.Disposed);
         Assert.True(h.T.IndexOf("close") < h.T.IndexOf("resume"));
     }
+
+    [Fact]
+    public async Task Cancel_when_pong_arrives_exactly_at_the_15s_deadline_is_cancellation_not_no_reply() // SPEC K40.5
+    {
+        var h = new FlashApi.Harness();
+        using var cts = new CancellationTokenSource();
+        h.Port.PongOnPing = null;
+        h.Port.PongAt = TimeSpan.FromSeconds(15); // verify starts at virtual t=0, deadline = t=15
+        h.Port.OnPong = () => cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => h.FlashAsync(ct: cts.Token));
+        Assert.Empty(h.Settings.Saved);
+        Assert.Equal(1, h.Feed.ResumeCalls);
+        Assert.Equal(1, h.Port.Disposed);
+        Assert.True(h.T.IndexOf("close") < h.T.IndexOf("resume"));
+    }
+
+    [Fact]
+    public async Task Cancel_during_verify_while_read_throws_a_non_cancellation_exception_is_still_cancellation() // SPEC K40.5
+    {
+        var h = new FlashApi.Harness();
+        using var cts = new CancellationTokenSource();
+        h.Port.ThrowOnRead = true; // IOException from ReadLine
+        h.Port.OnRead = () => cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => h.FlashAsync(ct: cts.Token));
+        Assert.Empty(h.Settings.Saved);
+        Assert.Equal(1, h.Feed.ResumeCalls);
+        Assert.Equal(1, h.Port.Disposed);
+        Assert.True(h.T.IndexOf("close") < h.T.IndexOf("resume"));
+    }
+
+    [Fact]
+    public async Task Pong_exactly_at_deadline_without_cancel_is_not_a_crash() // SPEC K5.3 sanity for the PongAt fake (either outcome is a result, never an exception)
+    {
+        var h = new FlashApi.Harness();
+        h.Port.PongOnPing = null;
+        h.Port.PongAt = TimeSpan.FromSeconds(15);
+        var (result, _) = await h.FlashAsync();
+        Assert.True(result is FlashResult.Succeeded or FlashResult.FlashedNoReply);
+        Assert.Equal(1, h.Feed.ResumeCalls);
+    }
 }
