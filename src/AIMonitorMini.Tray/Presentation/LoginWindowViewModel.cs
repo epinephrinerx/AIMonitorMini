@@ -12,6 +12,7 @@ public sealed class LoginStatusRowViewModel : INotifyPropertyChanged
     private LoginStatus _status;
     private bool _canLogIn;
     private string? _actionError;
+    private string? _actionDetail;
 
     internal LoginStatusRowViewModel(LoginStatus status, bool canLogIn)
     {
@@ -38,14 +39,34 @@ public sealed class LoginStatusRowViewModel : INotifyPropertyChanged
             "openai" => "Signs in with your ChatGPT account through Codex. AIMonitor Mini only reads that login.",
             _ => "Opens AGY; sign in when it asks. AIMonitor Mini only reads that login."
         };
-    public string Detail => _status.Detail;
+    public string Detail => _actionDetail ?? _status.Detail;
     public string? ActionError { get => _actionError; internal set { if (_actionError != value) { _actionError = value; OnPropertyChanged(); OnPropertyChanged(nameof(StatusText)); } } }
     public LoginCommand? LoginCommand => _status.LoginCommand;
     public bool CanLogIn { get => _canLogIn; internal set { if (_canLogIn != value) { _canLogIn = value; OnPropertyChanged(); } } }
 
+    internal void SetLaunchFailure()
+    {
+        const string message = "Could not open a terminal.";
+        if (_actionDetail != message)
+        {
+            _actionDetail = message;
+            OnPropertyChanged(nameof(Detail));
+        }
+    }
+
+    internal void ClearLaunchFailure()
+    {
+        if (_actionDetail is not null)
+        {
+            _actionDetail = null;
+            OnPropertyChanged(nameof(Detail));
+        }
+    }
+
     internal void Update(LoginStatus status)
     {
         _status = status;
+        ClearLaunchFailure();
         ActionError = null;
         OnPropertyChanged(nameof(State));
         OnPropertyChanged(nameof(StatusText));
@@ -114,11 +135,12 @@ public sealed class LoginWindowViewModel : INotifyPropertyChanged, IDisposable
     {
         if (_disposed) return Task.CompletedTask;
         var row = Statuses.FirstOrDefault(x => string.Equals(x.ProviderId, providerId, StringComparison.OrdinalIgnoreCase));
+        row?.ClearLaunchFailure();
         var command = row?.LoginCommand;
         if (command is null) return Task.CompletedTask;
         if (!_launcher.TryLaunch(command))
         {
-            row!.ActionError = "Could not open a terminal.";
+            row!.SetLaunchFailure();
             return Task.CompletedTask;
         }
         _pollUntil[providerId] = _clock.UtcNow.AddMinutes(10);
