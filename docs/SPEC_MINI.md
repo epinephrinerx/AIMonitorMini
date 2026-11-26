@@ -561,3 +561,6 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   7. ห้าม log / แสดง `ProviderSnapshot` หรือ `DetectionInfo` ทั้งก้อน (`ToString()`) ที่ใดเลย — log ได้เฉพาะข้อความคงที่ + ชื่อชนิด exception (ย้ำ K30.10)
 - **K39 (ขยายความ)** K39.4 "7 ข้อความ" นับเกิน — ที่ถูกคือ **ทุกข้อความคงที่ที่ `AgyQuotaClient` สร้าง** (ActionableError + 4 ข้อความตามชนิด failure + SetupHint) ·
   K39.6 Limited: `Detection.Hint` = เหตุผลแบบเดียวกับ 2.0 (ข้อความ LimitedReason ของ 2.0 ตามตัวอักษร) · `SetupHint` คงเป็นข้อความ K2
+- **K38 (ขยายความ)** K38.4 timeout ของ `FirmwareDownloader` (ค่าเริ่ม 120 s) ครอบคลุม **ทั้งการดาวน์โหลด** ตั้งแต่ส่ง request จนอ่าน body จบ
+  (รวมช่วงรอ response header) ไม่ใช่เฉพาะช่วงอ่าน body · เกินเวลา → `FilePath` null, ข้อความขึ้นต้นด้วยคำว่า download failed ตาม K35.5, ไม่มีไฟล์ค้างใน cache ·
+  caller cancel ยังเป็น OCE เหมือนเดิม
