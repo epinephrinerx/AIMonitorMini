@@ -179,12 +179,17 @@ public sealed class NamedMutexSingleInstanceTests
         var pipeName = $"TestPipe_{testId}";
 
         using var acquiredSignal = new ManualResetEventSlim(false);
+        using var mayExitSignal = new ManualResetEventSlim(false);
         Mutex? keepAliveHandle = null;
 
         var thread = new Thread(() =>
         {
             var m = new Mutex(true, mutexName, out _);
             acquiredSignal.Set();
+            // Stay alive (and keep `m` reachable) until the main thread holds its own handle, so neither the GC
+            // nor an early thread exit can destroy the kernel object before it is abandoned.
+            mayExitSignal.Wait(TimeSpan.FromSeconds(10));
+            GC.KeepAlive(m);
             // Intentionally exit thread without calling ReleaseMutex() -> abandons mutex
         })
         {
@@ -197,14 +202,22 @@ public sealed class NamedMutexSingleInstanceTests
         // Open an existing handle while thread is alive so the kernel object does not get destroyed
         keepAliveHandle = Mutex.OpenExisting(mutexName);
 
-        thread.Join();
-        // Allow the Windows kernel to complete thread cleanup and transition the mutex to abandoned state
-        Thread.Sleep(50);
+        mayExitSignal.Set();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(10)));
 
         try
         {
             using var coordinator = new NamedMutexSingleInstance(mutexName, pipeName);
             var acquired = coordinator.TryAcquire();
+
+            // The kernel may need a moment after thread exit before the mutex reads as abandoned. A failed
+            // TryAcquire leaves the coordinator unowned and does not consume the abandoned state, so retry (bounded).
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (!acquired && DateTime.UtcNow < deadline)
+            {
+                Thread.Sleep(20);
+                acquired = coordinator.TryAcquire();
+            }
 
             Assert.True(acquired);
             Assert.True(coordinator.HasOwnership);
