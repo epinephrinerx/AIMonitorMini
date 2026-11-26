@@ -38,6 +38,10 @@ public sealed class FlashViewModel : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    public Func<IReadOnlyList<string>, Task<BusyPortChoice>>? AskBusyPort { get; set; }
+    public Func<Task<bool>>? AskForceClose { get; set; }
+    public bool IsFeedSuspended => IsFlashing;
+
     public ObservableCollection<BoardPort> Ports { get; }
     public ObservableCollection<PortChoice> PortChoices { get; } = [];
     public bool IsScanning { get; private set; }
@@ -343,13 +347,14 @@ public sealed class FlashViewModel : INotifyPropertyChanged
     {
         var entry = await Task.Run(() => _deps.Scanner.Scan().FirstOrDefault(x => string.Equals(x.Port.PortName, portName, StringComparison.OrdinalIgnoreCase)), cancellationToken);
         if (entry?.Availability != PortAvailability.Busy || _deps.LegacyMonitor.Find().Count == 0) return true;
-        var choice = await _deps.AskBusy([portName]);
-        if (choice == BusyPortChoice.Cancel) return false;
+        var choice = AskBusyPort is null ? BusyPortChoice.DoNothing : await AskBusyPort([portName]);
+        if (choice is BusyPortChoice.Cancel or BusyPortChoice.DoNothing) { StatusMessage = "Flash cancelled."; return false; }
         if (choice == BusyPortChoice.FindAnotherPort)
         {
             var entries = await Task.Run(_deps.Scanner.Scan, cancellationToken);
             var replacement = PortAvailabilityScanner.PickBoard(entries);
-            if (replacement is not null) SelectedPort = replacement;
+            if (replacement is not null) { SelectedPort = replacement; StatusMessage = $"Selected {replacement.PortName}. Press Flash to continue."; }
+            else StatusMessage = BoardPortClassifier.NoBoardFoundMessage;
             return false;
         }
         var targets = _deps.LegacyMonitor.Find();
@@ -357,9 +362,10 @@ public sealed class FlashViewModel : INotifyPropertyChanged
         try
         {
             if (await _deps.LegacyMonitor.RequestCloseAsync(targets, TimeSpan.FromSeconds(10), cancellationToken)) return true;
-            if (await _deps.AskForceClose() && _deps.LegacyMonitor.ForceClose(targets)) return true;
+            if (AskForceClose is not null && await AskForceClose() && _deps.LegacyMonitor.ForceClose(targets)) return true;
         }
         catch (OperationCanceledException) { throw; }
+        StatusMessage = "Could not close AIMonitor.";
         return false;
     }
 
