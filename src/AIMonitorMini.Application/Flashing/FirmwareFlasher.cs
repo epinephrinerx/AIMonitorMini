@@ -232,6 +232,7 @@ public sealed class FirmwareFlasher
                     {
                         if (string.Equals(line.Trim(), DisplayFeed.ExpectedPong, StringComparison.Ordinal))
                         {
+                            cancellationToken.ThrowIfCancellationRequested();
                             return (true, connection);
                         }
                     }

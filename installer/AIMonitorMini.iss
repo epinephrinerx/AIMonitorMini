@@ -35,7 +35,7 @@ Filename: "{app}\AIMonitorMini.exe"; Parameters: "--flash"; Description: "Flash 
 
 [UninstallRun]
 Filename: "taskkill"; Parameters: "/F /T /IM AIMonitorMini.exe"; Flags: runhidden; RunOnceId: "KillAIMonitorMini"
-Filename: "taskkill"; Parameters: "/F /IM esptool.exe"; Flags: runhidden; RunOnceId: "KillEsptool"
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-CimInstance Win32_Process -Filter \""Name='esptool.exe'\"" | Where-Object {{ $_.ExecutablePath -like '{app}\*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}"""; Flags: runhidden; RunOnceId: "KillEsptool"
 
 [Code]
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

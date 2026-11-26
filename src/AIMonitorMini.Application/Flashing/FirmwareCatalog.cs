@@ -78,10 +78,12 @@ public sealed partial class FirmwareCatalog
     public static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
 
     private readonly HttpClient _httpClient;
+    private readonly TimeSpan _timeout;
 
-    public FirmwareCatalog(HttpClient httpClient)
+    public FirmwareCatalog(HttpClient httpClient, TimeSpan? timeout = null)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+        _timeout = timeout ?? RequestTimeout;
     }
 
     public static BundledFirmware? GetBundledFirmware(string installDirectory)
@@ -124,7 +126,7 @@ public sealed partial class FirmwareCatalog
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(RequestTimeout);
+            cts.CancelAfter(_timeout);
 
             using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseUrl);
             request.Headers.UserAgent.ParseAdd($"AIMonitorMini/{appVersion}");
