@@ -1,4 +1,4 @@
-// Ported from AIMonitor 2.0 tests/AIMonitorMini.Domain.Tests/DetectionInfoTests.cs
+// Ported from AIMonitor 2.0 tests/AIMonitor.Domain.Tests/DetectionInfoTests.cs
 using AIMonitorMini.Domain;
 
 namespace AIMonitorMini.Domain.Tests;
