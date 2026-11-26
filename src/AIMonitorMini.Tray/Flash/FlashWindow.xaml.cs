@@ -68,6 +68,12 @@ public partial class FlashWindow : Window
         }
     }
 
+    private async void OnFindFreePortsClick(object sender, RoutedEventArgs e)
+    {
+        try { await _viewModel.FindFreePortsAsync(); }
+        catch (Exception ex) { HandleHandlerError("Port scan failed", ex); }
+    }
+
     private async void OnFlashBundledClick(object sender, RoutedEventArgs e)
     {
         try
