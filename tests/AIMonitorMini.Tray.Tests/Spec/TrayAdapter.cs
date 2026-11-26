@@ -132,10 +132,10 @@ internal static class TrayAdapter
             await Settle();
         }
 
-        // ASSUMED (K33.2): Vm.Rows : IReadOnlyList<row> with ProviderId, StatusText, Detail, Hint, CanLogIn.
+        // ASSUMED (K33.2): Vm.Statuses : IReadOnlyList<row> with ProviderId, StatusText, Detail, Hint, CanLogIn.
         public Row RowOf(string providerId)
         {
-            var r = Vm.Rows.Single(x => x.ProviderId == providerId);
+            var r = Vm.Statuses.Single(x => x.ProviderId == providerId);
             return new Row(r.ProviderId, r.StatusText, r.Detail, r.Hint, r.CanLogIn);
         }
 
