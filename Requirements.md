@@ -17,7 +17,7 @@
 
 | | |
 |---|---|
-| สถานะ | 🔨 กำลังทำ (P1 รวมเข้า main แล้ว df857b2 · P2–P4 กำลังทำ) — เดิม ✅ ผู้ใช้รับรองฉบับแก้ 2026-11-26: "รับรอง" |
+| สถานะ | 🧪 รอตรวจรับ (P1–P4 รวมเข้า main แล้ว 0fdc493 · ติ๊กเฉพาะเกณฑ์ที่ทดสอบเองได้) — เดิม ✅ ผู้ใช้รับรองฉบับแก้ 2026-11-26: "รับรอง" |
 | วันที่ | 2026-11-26 |
 | แตะส่วนไหน | solution ใหม่ใน `D:\Dev\Apps\AIMonitorMini` (.NET 10) · provider ของ Claude / Codex / AGY · ตัวส่ง serial ตาม protocol v1 · tray icon |
 | เกี่ยวกับ | ต้นทางโค้ด `D:\Dev\Apps\AIMonitor2.0` (R-022 ของ 2.0) · firmware/protocol: `github.com/epinephrinerx/AIMonitor-ESP32` (`docs/PROTOCOL.md` v1) |
@@ -72,26 +72,26 @@
 - ยังไม่ตัดสินเรื่อง git / การวางใน repo AIMonitor-ESP32
 
 **ตรวจรับเมื่อ:**
-- [ ] `dotnet build` และ `dotnet test` ของ solution Mini ผ่าน โดยไม่มี warning (TreatWarningsAsErrors เหมือน 2.0)
+- [x] `dotnet build` และ `dotnet test` ของ solution Mini ผ่าน โดยไม่มี warning (TreatWarningsAsErrors เหมือน 2.0) — ✅ ทดสอบแล้ว 2026-11-26: G8 บน main 0fdc493: build -warnaserror 0 warning · test 97/385/413/121 ผ่าน 3 รอบติด · format clean
 - [ ] เปิดแอปแล้วมีเฉพาะไอคอน tray ไม่มีหน้าต่างหลัก และปิดได้จากเมนู Exit โดยไม่ค้างใน process
 - [ ] เสียบจอ ESP32 แล้วเลือก Auto → จอแสดงค่าโควตาของ Claude/Codex/AGY ภายในหนึ่งรอบ refresh และตรงกับที่ AIMonitor 2.0 แสดงในเวลาเดียวกัน
-- [ ] JSON ที่ส่งผ่านเทสต์ชุดเดียวกับ `DisplayFrame` ของ 2.0: กฎชื่อ `t`, `pct` = `null` เมื่อไม่มีค่า, ASCII, ไม่เกิน 4096 ไบต์
-- [ ] ส่ง heartbeat อย่างน้อยทุก 60 วินาทีแม้ไม่มี refresh ใหม่ (ทดสอบด้วย fake clock)
-- [ ] เปิดพอร์ตโดยปิด DTR/RTS
+- [x] JSON ที่ส่งผ่านเทสต์ชุดเดียวกับ `DisplayFrame` ของ 2.0: กฎชื่อ `t`, `pct` = `null` เมื่อไม่มีค่า, ASCII, ไม่เกิน 4096 ไบต์ — ✅ ทดสอบแล้ว 2026-11-26: DisplayFrameSpecTests + เทสต์ที่ port จาก 2.0 (กฎ `t`, pct null, ASCII, ≤ 4096 ไบต์)
+- [x] ส่ง heartbeat อย่างน้อยทุก 60 วินาทีแม้ไม่มี refresh ใหม่ (ทดสอบด้วย fake clock) — ✅ ทดสอบแล้ว 2026-11-26: เทสต์ DisplayFeed ด้วย fake clock
+- [x] เปิดพอร์ตโดยปิด DTR/RTS — ✅ ทดสอบแล้ว 2026-11-26: เทสต์ SerialPortDisplayPort (ตรวจค่า DtrEnable/RtsEnable) — ผลบนบอร์ดจริงอยู่ใน checklist
 - [ ] ถอดสาย/เสียบใหม่/พอร์ตถูกโปรแกรมอื่นใช้ (เช่น AIMonitor 2.0 ที่เปิด ESP32 ไว้) → ไม่ crash ไม่มี error dialog และกลับมาส่งเองเมื่อพอร์ตว่าง
-- [ ] service ที่ไม่ได้ login หรือไม่มีเครื่องมือ (เช่นไม่มี `agy.exe`) → จอแสดง `--` พร้อมเหตุผลใน `err` ส่วน service อื่นยังทำงานตามปกติ
+- [x] service ที่ไม่ได้ login หรือไม่มีเครื่องมือ (เช่นไม่มี `agy.exe`) → จอแสดง `--` พร้อมเหตุผลใน `err` ส่วน service อื่นยังทำงานตามปกติ — ✅ ทดสอบแล้ว 2026-11-26: ReadingsBuilder/DisplayFrame spec tests (`--` + `err`, service อื่นไม่กระทบ) — ผลบนจอจริงอยู่ใน checklist
 - [ ] แอปไม่เขียนไฟล์ใด ๆ ในโฟลเดอร์ credential ของ Claude Code / Codex / AGY
-- [ ] `dotnet publish -r win-x64 --self-contained` ได้ exe ที่รันบนเครื่องที่ไม่ได้ติดตั้ง .NET
-- [ ] หน้า Login แสดงสถานะของแต่ละ service ถูกต้องทั้งสี่กรณี (login แล้ว / ยังไม่ login / หมดอายุ / ไม่พบเครื่องมือ) — ทดสอบด้วย fixture ปลอม
+- [ ] `dotnet publish -r win-x64 --self-contained` ได้ exe ที่รันบนเครื่องที่ไม่ได้ติดตั้ง .NET — ⏳ publish ได้ `installer_out\AIMonitorMini 0.1.0.exe` แล้ว · รอคุณลองรันบนเครื่องที่ไม่มี .NET
+- [x] หน้า Login แสดงสถานะของแต่ละ service ถูกต้องทั้งสี่กรณี (login แล้ว / ยังไม่ login / หมดอายุ / ไม่พบเครื่องมือ) — ทดสอบด้วย fixture ปลอม — ✅ ทดสอบแล้ว 2026-11-26: LoginStatusSpecTests + LoginWindowViewModel tests ด้วย fixture ปลอมครบสี่กรณี
 - [ ] ปุ่ม Login เปิด terminal พร้อมคำสั่งของ service นั้น และหลัง login เสร็จ สถานะในหน้าเปลี่ยนเป็น "login แล้ว" โดยไม่ต้องเปิดแอปใหม่
-- [ ] เปิดแอปครั้งแรกโดยยังไม่มี service ไหน login → หน้า Login เปิดขึ้นมาเอง
-- [ ] สคริปต์ build สร้าง `AIMonitorMini Setup <version>.exe` ได้ · ติดตั้งโดยไม่มี UAC prompt · ติดตั้งคู่กับ AIMonitor 2.0 ได้โดยตัวเดิมยังทำงานปกติ · uninstall แล้วไม่เหลือไฟล์โปรแกรม
+- [ ] เปิดแอปครั้งแรกโดยยังไม่มี service ไหน login → หน้า Login เปิดขึ้นมาเอง — ⏳ logic `FirstRunLoginPrompt.ShouldOpen` มีเทสต์แล้ว · ลำดับใน App รอตรวจด้วยมือ
+- [ ] สคริปต์ build สร้าง `AIMonitorMini Setup <version>.exe` ได้ · ติดตั้งโดยไม่มี UAC prompt · ติดตั้งคู่กับ AIMonitor 2.0 ได้โดยตัวเดิมยังทำงานปกติ · uninstall แล้วไม่เหลือไฟล์โปรแกรม — ⏳ `build_installer.ps1` สร้าง `installer_out\AIMonitorMini Setup 0.1.0.exe` สำเร็จ · ส่วนติดตั้ง/UAC/คู่กับ 2.0/uninstall รอคุณตรวจ
 
 ## R-MINI-002 · installer มาพร้อมโปรแกรม flash บอร์ด ESP32
 
 | | |
 |---|---|
-| สถานะ | 🔨 กำลังทำ (P4 กำลังทำ) — เดิม ✅ ผู้ใช้รับรองฉบับแก้ 2026-11-26: "รับรอง" |
+| สถานะ | 🧪 รอตรวจรับ (P4 รวมเข้า main แล้ว fe2d5b5 · ติ๊กเฉพาะเกณฑ์ที่ทดสอบเองได้) — เดิม ✅ ผู้ใช้รับรองฉบับแก้ 2026-11-26: "รับรอง" |
 | วันที่ | 2026-11-26 |
 | แตะส่วนไหน | `installer/` · สคริปต์ build · โปรแกรม flash (หน้าต่างใหม่ในแอป Mini) · `third_party/` (esptool, firmware) · `THIRD-PARTY-NOTICES.md` |
 | เกี่ยวกับ | [[R-MINI-001]] installer · firmware จาก release ของ `github.com/epinephrinerx/AIMonitor-ESP32` (`aimonitor-cyd-v0.2.0.bin`) |
@@ -132,13 +132,13 @@ installer ของ Mini ติดตั้ง "Flash ESP32 board" ไปพร�
 - ไม่ติดตั้ง driver ของ CH340/CP210x (แจ้งลิงก์ให้ผู้ใช้เมื่อไม่พบบอร์ด)
 
 **ตรวจรับเมื่อ:**
-- [ ] สคริปต์ build ดาวน์โหลด esptool และ firmware ได้ ตรวจ SHA-256 ผ่าน และถ้า hash ไม่ตรง build ล้มพร้อมข้อความชัดเจน
-- [ ] installer ติดตั้งทั้งสองไฟล์ มี shortcut "Flash ESP32 board" และมีช่องเลือกท้าย installer ที่ไม่ติ๊กไว้เป็นค่าเริ่มต้น
+- [x] สคริปต์ build ดาวน์โหลด esptool และ firmware ได้ ตรวจ SHA-256 ผ่าน และถ้า hash ไม่ตรง build ล้มพร้อมข้อความชัดเจน — ✅ ทดสอบแล้ว 2026-11-26: รัน `build_installer.ps1` จริง: ดาวน์โหลดและ SHA-256 ตรง pins.json ทั้งสองไฟล์ · กรณี hash ไม่ตรงมี spec test (Spec/Build)
+- [x] installer ติดตั้งทั้งสองไฟล์ มี shortcut "Flash ESP32 board" และมีช่องเลือกท้าย installer ที่ไม่ติ๊กไว้เป็นค่าเริ่มต้น — ✅ ทดสอบแล้ว 2026-11-26: ISCC compile log มี esptool.exe + firmware .bin · `.iss` มี shortcut "Flash ESP32 board" และ task แบบ unchecked (spec test) — การติดตั้งจริงอยู่ใน checklist
 - [ ] เสียบบอร์ดแล้วเปิดโปรแกรม flash → เลือกพอร์ตของบอร์ดให้เอง ไม่เลือกพอร์ต Bluetooth
 - [ ] flash สำเร็จบนบอร์ดจริง แล้วบอร์ดตอบ `pong aimonitor-cyd 1` และจอกลับมาแสดงโควตาโดยไม่ต้องเปิดแอปใหม่
 - [ ] ไม่มีบอร์ด / พอร์ตไม่ว่าง / esptool ล้ม → แสดงสาเหตุและ log ไม่ crash
-- [ ] เทสต์อัตโนมัติด้วย fake process / fake port: สร้างอาร์กิวเมนต์ esptool ถูกต้อง, หยุดและกลับมาเปิด DisplayFeed ถูกลำดับ, จับ exit code ที่ไม่ใช่ 0 ได้
-- [ ] Check online แสดงรุ่นที่แนบมา / รุ่นล่าสุด / รุ่นที่ flash ล่าสุด ถูกต้อง (เทสต์ด้วย JSON ของ release ปลอม รวมกรณีไม่มีไฟล์ที่ตรงรูปแบบ)
-- [ ] ไฟล์ที่ดาวน์โหลดมาแล้ว SHA-256 ไม่ตรง `digest` หรือไม่มี digest → ปฏิเสธไม่ flash (เทสต์อัตโนมัติ)
-- [ ] ไม่มีเน็ต / API ตอบ error / rate limit → แจ้งเหตุผล และยัง flash รุ่นที่แนบมาได้
-- [ ] `THIRD-PARTY-NOTICES.md` บันทึก esptool (GPL-2.0-or-later) และ firmware AIMonitor-ESP32 พร้อมรุ่นและที่มา
+- [x] เทสต์อัตโนมัติด้วย fake process / fake port: สร้างอาร์กิวเมนต์ esptool ถูกต้อง, หยุดและกลับมาเปิด DisplayFeed ถูกลำดับ, จับ exit code ที่ไม่ใช่ 0 ได้ — ✅ ทดสอบแล้ว 2026-11-26: Spec/Flashing (Application + Infrastructure) ด้วย fake runner/port/`.bat`
+- [x] Check online แสดงรุ่นที่แนบมา / รุ่นล่าสุด / รุ่นที่ flash ล่าสุด ถูกต้อง (เทสต์ด้วย JSON ของ release ปลอม รวมกรณีไม่มีไฟล์ที่ตรงรูปแบบ) — ✅ ทดสอบแล้ว 2026-11-26: FirmwareCatalog spec tests ด้วย release JSON ปลอม รวมกรณีไม่มีไฟล์ตรงรูปแบบ
+- [x] ไฟล์ที่ดาวน์โหลดมาแล้ว SHA-256 ไม่ตรง `digest` หรือไม่มี digest → ปฏิเสธไม่ flash (เทสต์อัตโนมัติ) — ✅ ทดสอบแล้ว 2026-11-26: FirmwareDownloader spec tests (digest ไม่ตรง / ไม่มี / รูปแบบผิด → ปฏิเสธ)
+- [x] ไม่มีเน็ต / API ตอบ error / rate limit → แจ้งเหตุผล และยัง flash รุ่นที่แนบมาได้ — ✅ ทดสอบแล้ว 2026-11-26: FirmwareCatalog spec tests (network error / HTTP error / 403 rate limit → ข้อความเหตุผล) — การ flash รุ่นที่แนบมาหลังจากนั้นอยู่ใน checklist
+- [x] `THIRD-PARTY-NOTICES.md` บันทึก esptool (GPL-2.0-or-later) และ firmware AIMonitor-ESP32 พร้อมรุ่นและที่มา — ✅ ทดสอบแล้ว 2026-11-26: ตรวจไฟล์: esptool v5.7.0 GPL-2.0-or-later และ AIMonitor-ESP32 v0.2.0 พร้อม URL ที่มา
