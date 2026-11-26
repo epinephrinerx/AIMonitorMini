@@ -89,10 +89,13 @@ public sealed class FirmwareDownloader
             using var request = new HttpRequestMessage(HttpMethod.Get, release.DownloadUrl);
             request.Headers.UserAgent.ParseAdd($"AIMonitorMini/{appVersion}");
 
+            using var downloadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            downloadCts.CancelAfter(_timeout);
+
             using var response = await _httpClient.SendAsync(
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken).ConfigureAwait(false);
+                downloadCts.Token).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -107,16 +110,13 @@ public sealed class FirmwareDownloader
                 return new FirmwareDownloadResult(false, null, "Firmware file is too large; not flashing.");
             }
 
-            using var bodyCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            bodyCts.CancelAfter(_timeout);
-
-            await using (var remoteStream = await response.Content.ReadAsStreamAsync(bodyCts.Token).ConfigureAwait(false))
+            await using (var remoteStream = await response.Content.ReadAsStreamAsync(downloadCts.Token).ConfigureAwait(false))
             await using (var fileStream = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 var buffer = new byte[81920];
                 long totalRead = 0;
                 int bytesRead;
-                while ((bytesRead = await remoteStream.ReadAsync(buffer, bodyCts.Token).ConfigureAwait(false)) > 0)
+                while ((bytesRead = await remoteStream.ReadAsync(buffer, downloadCts.Token).ConfigureAwait(false)) > 0)
                 {
                     totalRead += bytesRead;
                     if (totalRead > MaxFirmwareBytes)
@@ -126,7 +126,7 @@ public sealed class FirmwareDownloader
                         return new FirmwareDownloadResult(false, null, "Firmware file is too large; not flashing.");
                     }
 
-                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), bodyCts.Token).ConfigureAwait(false);
+                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), downloadCts.Token).ConfigureAwait(false);
                 }
             }
 
