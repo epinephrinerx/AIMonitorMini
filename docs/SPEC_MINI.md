@@ -390,3 +390,30 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   `ILoginLauncher.TryLaunch(LoginCommand)`, `LoginCommandLine.Build(LoginCommand)` (คืน argument string ของ `cmd.exe` ตาม K16 หรือ null เมื่อไม่ผ่าน) ·
   Infrastructure: `AIMonitorMini.Infrastructure.Providers.{Claude,OpenAi,Agy}`, `AIMonitorMini.Infrastructure.Login` (`LoginStatusProvider`, `ConsoleLoginLauncher`) ·
   การหาไฟล์ executable/PATH/env ต้อง inject ได้ · ชื่อ member ที่ไม่ได้ระบุ WO2 เลือกแล้วรายงาน
+
+## 14. คำตัดสินต่อ Inspector ขั้น B P1 (2026-11-26)
+
+- **K26**
+  1. ต้องมีเทสต์: probe รอ pong 1.5 s ต่อบรรทัด และอ่านได้ ≤ 6 บรรทัด (pong บรรทัดที่ 6 = เชื่อมต่อ · บรรทัดที่ 7 = ไม่เชื่อมต่อ) — F6/F7
+  2. ต้องมีเทสต์: detection `Expired` ที่มี meter → ใช้ window ปัจจุบันและจำเป็น last-good (configured ตาม D3) — B6
+  3. ไม่ต้องทำ: provider id เทียบแบบ ordinal ตรงตัว (B5) · save ไม่ต้อง normalize ซ้ำ (S3)
+  4. seam ใหม่ให้ทดสอบได้: `JsonSettingsStore.DefaultFilePath` (static, = `%APPDATA%\AIMonitorMini\settings.json`) — S6 ·
+     `SerialPortDisplayPort.CreatePort(string portName)` (internal static, คืน `SerialPort` ที่ตั้งค่าแล้วแต่ยังไม่เปิด) เพื่อ assert 115200 8N1,
+     DtrEnable/RtsEnable = false, NewLine `\n` (เกณฑ์ข้อ 6)
+  5. เทสต์ที่อ่อน (vacuous) ให้ Test Author ทำให้แข็งขึ้น โดยเฉพาะเทสต์ thread-safety ต้องเรียก `Step`/`SuspendAsync`/`Resume`/`Dispose` พร้อมกันจริง
+     และเพิ่ม regression ของ K22.1 และ K23.2 ตาม repro ของ Reviewer1/2
+  6. `"<exe>" --tray` ทดสอบใน P3
+
+## 15. คำตัดสินต่อคำถาม Test Author P2 (2026-11-26)
+
+- **K27** (แก้ K25 บางส่วน)
+  1. `IProviderQuotaClient` ไม่มี id → `RefreshAllUseCase` รับ `IEnumerable<ProviderRegistration>` โดย
+     `public sealed record ProviderRegistration(string Id, string Name, IProviderQuotaClient Client)` (Application.Providers) · ผลลัพธ์ key ด้วย `Id` ·
+     ลงทะเบียนตาม V4: (`claude`,`Claude`), (`openai`,`Codex`), (`agy`,`Antigravity`) — ชื่อที่แสดงมาจาก `Name`
+  2. AGY ไม่มี argument → `/k ""<exe>""`
+  3. `LoginCommandLine.Build` บังคับชุด argument เอง: ยอมรับเฉพาะ `[]`, `["login"]`, `["auth","login"]` · อื่น → null
+  4. `LoginCommand` ไม่เป็น null ทุกครั้งที่หาเครื่องมือเจอ (รวม SignedIn — ใช้ login ใหม่ได้) · null เฉพาะ ToolMissing
+  5. AGY snapshot ที่มี Error แต่ Detection null → `NotSignedIn`, Detail = Error
+  6. client throw `OperationCanceledException` โดยผู้เรียกไม่ได้ cancel และไม่ timeout → `Refresh failed`
+  7. `request` ส่งต่อให้ client ทุกตัวตามเดิมไม่แก้
+  8. Detail ของ SignedIn ไม่บังคับค่า (ต้องผ่าน G6 เท่านั้น)
