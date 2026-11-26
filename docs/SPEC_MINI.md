@@ -417,3 +417,8 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   6. client throw `OperationCanceledException` โดยผู้เรียกไม่ได้ cancel และไม่ timeout → `Refresh failed`
   7. `request` ส่งต่อให้ client ทุกตัวตามเดิมไม่แก้
   8. Detail ของ SignedIn ไม่บังคับค่า (ต้องผ่าน G6 เท่านั้น)
+
+## 16. คำตัดสินระหว่างรวม P1 รอบ 2 (2026-11-26)
+
+- **K28** `DisplayFeed.Step()` เป็นตัวขับ loop สำหรับเทสต์ (production ใช้ `Start`) — ไม่รองรับการเรียก `Step` ซ้อนกันหลาย thread หรือพร้อมกับ loop ของ `Start` ·
+  "ทุกเมธอดเรียกจาก thread ใดก็ได้" (K10) หมายถึง `Configure`/`Publish`/`SuspendAsync`/`Resume`/`Dispose` ที่ถูกเรียกพร้อมกับ loop ตัวเดียว (Start หรือ Step จาก thread เดียว)
