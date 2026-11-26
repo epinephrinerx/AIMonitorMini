@@ -197,6 +197,16 @@ public sealed class ProvidersSpecTests : IDisposable
     }
 
     [Fact]
+    public void Launcher_returns_false_for_a_null_command_without_throwing()
+    {
+        var started = false;
+        var launcher = P2Adapter.CreateLauncher(_ => started = true);
+
+        Assert.False(launcher.TryLaunch(null!)); // SPEC K30.7
+        Assert.False(started);
+    }
+
+    [Fact]
     public void Launcher_returns_false_and_does_not_throw_when_start_fails()
     {
         var exe = Path.Combine(_home, "codex.exe");
