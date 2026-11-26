@@ -1,0 +1,18 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+*.trx
+coverage*/
+
+# build outputs
+publish/
+installer_out/
+artifacts/tmp/
+third_party/downloads/
+
+# local agent settings
+.claude/settings.local.json
