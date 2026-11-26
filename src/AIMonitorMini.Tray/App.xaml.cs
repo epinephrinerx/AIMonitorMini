@@ -40,6 +40,11 @@ public partial class App : System.Windows.Application
     private IReadOnlyDictionary<string, AIMonitorMini.Domain.ProviderSnapshot> _snapshots = new Dictionary<string, AIMonitorMini.Domain.ProviderSnapshot>();
     private IReadOnlyList<DisplayReading> _readings = [];
     private System.Threading.Timer? _timer;
+    private System.Threading.Timer? _tooltipTimer;
+    private bool _refreshing;
+    private Func<Task>? _queuedRefresh;
+    private bool _trayStarted;
+    private bool _flashOpen;
     private LoginWindow? _loginWindow;
     private EventWaitHandle? _flashSignal;
     private readonly IFlashWindowOpener _flash = new NoOpFlashWindowOpener();
@@ -55,19 +60,20 @@ public partial class App : System.Windows.Application
         try
         {
             _instance = new NamedMutexSingleInstance();
-            _instance.Activated += received => Dispatcher.Invoke(() => { if (StartupArgs.Parse(received).OpenFlash) _flash.ShowOrActivate(); });
+            _instance.Activated += received => _ = Dispatcher.BeginInvoke(() => { if (StartupArgs.Parse(received).OpenFlash) OpenFlash(); });
             if (!await _instance.TryAcquireAsync())
             {
                 if (args.OpenFlash)
                 {
                     var until = DateTime.UtcNow.AddSeconds(5);
+                    var signaled = false;
                     while (DateTime.UtcNow < until)
                     {
-                        try { using var signal = EventWaitHandle.OpenExisting(FlashEventName); signal.Set(); break; }
+                        try { using var signal = EventWaitHandle.OpenExisting(FlashEventName); signal.Set(); signaled = true; break; }
                         catch (WaitHandleCannotBeOpenedException) { await Task.Delay(500); }
                         catch (UnauthorizedAccessException) { break; }
                     }
-                    await _instance.NotifyExistingInstanceAsync(["--flash"]);
+                    if (!signaled) await _instance.NotifyExistingInstanceAsync(["--flash"]);
                 }
                 Shutdown(); return;
             }
@@ -88,20 +94,47 @@ public partial class App : System.Windows.Application
             _loginProvider = new LoginStatusProvider(profile, clock);
             _loginLauncher = new ConsoleLoginLauncher();
             CreateTray();
-            _timer = new System.Threading.Timer(_ => Dispatcher.BeginInvoke(async () => await RefreshAsync()), null, TimeSpan.Zero, TimeSpan.FromSeconds(_settings.RefreshIntervalSeconds));
-            _ = Task.Run(() => { while (!_stop.IsCancellationRequested) { if (_flashSignal!.WaitOne(500)) _ = Dispatcher.BeginInvoke(() => _flash.ShowOrActivate()); } });
-            if (args.OpenFlash) _flash.ShowOrActivate();
+            _trayStarted = true;
+            _timer = new System.Threading.Timer(_ => _ = Dispatcher.BeginInvoke(async () => await RefreshAsync()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            _tooltipTimer = new System.Threading.Timer(_ => _ = Dispatcher.BeginInvoke(UpdateTooltip), null, TimeSpan.Zero, TimeSpan.FromSeconds(2));
+            await RefreshAsync();
+            _timer.Change(TimeSpan.FromSeconds(_settings.RefreshIntervalSeconds), TimeSpan.FromSeconds(_settings.RefreshIntervalSeconds));
+            _ = Task.Run(() => { while (!_stop.IsCancellationRequested) { if (_flashSignal!.WaitOne(500)) _ = Dispatcher.BeginInvoke(OpenFlash); } });
+            if (args.OpenFlash) OpenFlash();
             var statuses = await _loginProvider.GetStatusesAsync(_snapshots, _stop.Token);
             if (FirstRunLoginPrompt.ShouldOpen(_settings, statuses)) OpenLogin();
             if (!_settings.LoginPromptShown) Save(_settings with { LoginPromptShown = true });
         }
-        catch (Exception ex) { _log?.Error("Startup failed", ex); Shutdown(); }
+        catch (Exception ex) { _log?.Error(_trayStarted ? "Post-start initialization failed" : "Startup failed", ex); if (!_trayStarted) Shutdown(); }
     }
 
     private void CreateTray()
     {
-        _icon = new NotifyIcon { Icon = Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? Drawing.SystemIcons.Application, Visible = true, Text = "AIMonitor Mini · Display: Searching..." };
-        _icon.ContextMenuStrip = BuildMenu(); _icon.DoubleClick += (_, _) => OpenLogin();
+        _icon = new NotifyIcon { Icon = Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? Drawing.SystemIcons.Application, Visible = true, Text = TooltipText.Build(_feed?.State ?? DisplayFeedState.Off, _feed?.ConnectedPort, _feed?.IsSuspended ?? false) };
+        var menu = BuildMenu();
+        menu.Opening += (_, _) => RebuildMenu(menu);
+        _icon.ContextMenuStrip = menu;
+        _icon.DoubleClick += (_, _) => OpenLogin();
+    }
+    private void RebuildMenu(ContextMenuStrip previous)
+    {
+        if (_icon is null) return;
+        var replacement = BuildMenu();
+        foreach (ToolStripItem item in previous.Items) item.Dispose();
+        previous.Items.Clear();
+        while (replacement.Items.Count > 0)
+        {
+            var item = replacement.Items[0];
+            replacement.Items.RemoveAt(0);
+            previous.Items.Add(item);
+        }
+        replacement.Dispose();
+    }
+    private void UpdateTooltip()
+    {
+        if (_icon is null) return;
+        var text = TooltipText.Build(_feed?.State ?? DisplayFeedState.Off, _feed?.ConnectedPort, _feed?.IsSuspended ?? false);
+        if (_icon.Text != text) _icon.Text = text;
     }
     private ContextMenuStrip BuildMenu()
     {
@@ -120,7 +153,7 @@ public partial class App : System.Windows.Application
         menu.Items.Add(ports);
         var interval = new ToolStripMenuItem("Refresh every"); foreach (var option in RefreshIntervalMenu.Build(_settings.RefreshIntervalSeconds)) { var item = new ToolStripMenuItem(option.Label) { Checked = option.IsChecked }; item.Click += (_, _) => { Save(_settings with { RefreshIntervalSeconds = option.Seconds }); _timer?.Change(TimeSpan.Zero, TimeSpan.FromSeconds(option.Seconds)); }; interval.DropDownItems.Add(item); }
         menu.Items.Add(interval);
-        menu.Items.Add("Refresh now", null, async (_, _) => await RefreshAsync()); menu.Items.Add("Login...", null, (_, _) => OpenLogin()); menu.Items.Add("Flash ESP32 board...", null, (_, _) => _flash.ShowOrActivate());
+        menu.Items.Add("Refresh now", null, async (_, _) => await RefreshAsync()); menu.Items.Add("Login...", null, (_, _) => OpenLogin()); menu.Items.Add("Flash ESP32 board...", null, (_, _) => OpenFlash());
         var startup = new WindowsStartupRegistrar(); var start = new ToolStripMenuItem("Start with Windows") { Checked = startup.GetRegistrationState() ?? _settings.StartWithWindows, CheckOnClick = true };
         start.Click += (_, _) => { try { if (start.Checked) startup.Register(Environment.ProcessPath!, "--tray"); else startup.Unregister(); Save(_settings with { StartWithWindows = start.Checked }); } catch (Exception ex) { _log?.Error("Could not update startup registration", ex); } }; menu.Items.Add(start);
         menu.Items.Add("Exit", null, (_, _) => Shutdown()); return menu;
@@ -128,27 +161,66 @@ public partial class App : System.Windows.Application
     private async Task RefreshAsync()
     {
         if (_refresh is null) return;
-        try
+        await RunRefreshAsync(async () =>
         {
             _snapshots = await _refresh.RefreshAsync(new ProviderSnapshotRequest(), _stop.Token);
-            _readings = _builder.Build([("claude", "Claude", _snapshots.GetValueOrDefault("claude")), ("openai", "Codex", _snapshots.GetValueOrDefault("openai")), ("agy", "Antigravity", _snapshots.GetValueOrDefault("agy"))]);
-            _feed?.Publish(now => DisplayFrame.Build(_readings, now, TimeZoneInfo.Local.GetUtcOffset(now)));
-            if (_icon is not null) { _icon.Text = TooltipText.Build(_feed?.State ?? DisplayFeedState.Off, _feed?.ConnectedPort, _feed?.IsSuspended ?? false); _icon.ContextMenuStrip?.Dispose(); _icon.ContextMenuStrip = BuildMenu(); }
+            BuildAndPublish();
+        });
+    }
+    private async Task RefreshProviderAsync(string providerId)
+    {
+        if (_refresh is null) return;
+        await RunRefreshAsync(async () =>
+        {
+            var latest = await _refresh.RefreshAsync(new ProviderSnapshotRequest(onlyProviderId: providerId), _stop.Token);
+            var merged = new Dictionary<string, AIMonitorMini.Domain.ProviderSnapshot>(_snapshots, StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in latest) merged[pair.Key] = pair.Value;
+            _snapshots = merged;
+            BuildAndPublish();
+        });
+    }
+    private async Task RunRefreshAsync(Func<Task> operation)
+    {
+        if (_refreshing) { _queuedRefresh = operation; return; }
+        _refreshing = true;
+        try
+        {
+            do
+            {
+                _queuedRefresh = null;
+                await operation();
+                if (_queuedRefresh is { } queued) operation = queued;
+                else break;
+            } while (!_stop.IsCancellationRequested);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { _log?.Error("Refresh failed", ex); }
+        finally { _refreshing = false; }
     }
-    private void SetPort(string port) { Save(_settings with { DisplayPort = port }); _feed?.Configure(true, port); if (_icon is not null) _icon.ContextMenuStrip = BuildMenu(); }
+    private void BuildAndPublish()
+    {
+        _readings = _builder.Build([("claude", "Claude", _snapshots.GetValueOrDefault("claude")), ("openai", "Codex", _snapshots.GetValueOrDefault("openai")), ("agy", "Antigravity", _snapshots.GetValueOrDefault("agy"))]);
+        _feed?.Publish(now => DisplayFrame.Build(_readings, now, TimeZoneInfo.Local.GetUtcOffset(now)));
+        UpdateTooltip();
+    }
+    private void SetPort(string port) { Save(_settings with { DisplayPort = port }); _feed?.Configure(true, port); UpdateTooltip(); }
     private void Save(MiniSettings settings) { _settings = settings.Normalize(); if (!_store.Save(_settings)) _log?.Error("Settings save failed"); }
     private void OpenLogin()
     {
         if (_loginWindow is { IsVisible: true }) { _loginWindow.Activate(); return; }
-        var vm = new LoginWindowViewModel(_loginProvider!, _loginLauncher!, SystemClock.Instance, new SystemDelay(), async id => { if (_refresh is not null) _snapshots = await _refresh.RefreshAsync(new ProviderSnapshotRequest(onlyProviderId: id), _stop.Token); });
+        var vm = new LoginWindowViewModel(_loginProvider!, _loginLauncher!, SystemClock.Instance, new SystemDelay(), () => _snapshots, RefreshProviderAsync);
         _loginWindow = new LoginWindow(vm); _loginWindow.Closed += (_, _) => _loginWindow = null; _loginWindow.Show();
+    }
+    private void OpenFlash()
+    {
+        if (_flashOpen) return;
+        _flashOpen = true;
+        try { _flash.ShowOrActivate(); }
+        finally { _flashOpen = false; }
     }
     protected override void OnExit(ExitEventArgs e)
     {
-        _stop.Cancel(); _timer?.Dispose(); _feed?.Dispose(); if (_icon is not null) { _icon.Visible = false; _icon.Dispose(); }
+        _stop.Cancel(); _timer?.Dispose(); _tooltipTimer?.Dispose(); _feed?.Dispose(); if (_icon is not null) { _icon.Visible = false; _icon.ContextMenuStrip?.Dispose(); _icon.Dispose(); }
         _flashSignal?.Dispose(); _http?.Dispose(); _instance?.DisposeAsync().AsTask().GetAwaiter().GetResult(); _log?.Dispose(); _stop.Dispose(); base.OnExit(e);
     }
 }

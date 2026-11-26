@@ -1,15 +1,61 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using AIMonitorMini.Application.Login;
 using AIMonitorMini.Application.Time;
+using AIMonitorMini.Domain;
 
 namespace AIMonitorMini.Tray.Presentation;
 
-public interface IDelay { Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken); }
-
-public sealed class SystemDelay : IDelay
+public sealed class LoginStatusRowViewModel : INotifyPropertyChanged
 {
-    public Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken) => Task.Delay(delay, cancellationToken);
+    private LoginStatus _status;
+    private bool _canLogIn;
+    private string? _actionError;
+
+    internal LoginStatusRowViewModel(LoginStatus status, bool canLogIn)
+    {
+        _status = status;
+        _canLogIn = canLogIn;
+    }
+
+    public string ProviderId => _status.ProviderId;
+    public LoginState State => _status.State;
+    public string StatusText => ActionError ?? (State switch
+    {
+        LoginState.SignedIn => "Signed in",
+        LoginState.NotSignedIn => "Not signed in",
+        LoginState.Expired => "Expired",
+        LoginState.ToolMissing => "Not installed",
+        LoginState.Unknown => "Couldn't check",
+        _ => "Checking..."
+    });
+    public string Hint => State == LoginState.ToolMissing
+        ? $"Install {ProviderId switch { "claude" => "Claude Code", "openai" => "Codex", _ => "AGY" }} and make sure it is on PATH."
+        : ProviderId switch
+        {
+            "claude" => "Signs in through Claude Code. AIMonitor Mini only reads that login.",
+            "openai" => "Signs in with your ChatGPT account through Codex. AIMonitor Mini only reads that login.",
+            _ => "Opens AGY; sign in when it asks. AIMonitor Mini only reads that login."
+        };
+    public string Detail => _status.Detail;
+    public string? ActionError { get => _actionError; internal set { if (_actionError != value) { _actionError = value; OnPropertyChanged(); OnPropertyChanged(nameof(StatusText)); } } }
+    public LoginCommand? LoginCommand => _status.LoginCommand;
+    public bool CanLogIn { get => _canLogIn; internal set { if (_canLogIn != value) { _canLogIn = value; OnPropertyChanged(); } } }
+
+    internal void Update(LoginStatus status)
+    {
+        _status = status;
+        ActionError = null;
+        OnPropertyChanged(nameof(State));
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(Hint));
+        OnPropertyChanged(nameof(Detail));
+        OnPropertyChanged(nameof(LoginCommand));
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void OnPropertyChanged([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new(name));
 }
 
 public sealed class LoginWindowViewModel : INotifyPropertyChanged, IDisposable
@@ -18,30 +64,70 @@ public sealed class LoginWindowViewModel : INotifyPropertyChanged, IDisposable
     private readonly ILoginLauncher _launcher;
     private readonly IClock _clock;
     private readonly IDelay _delay;
+    private readonly Func<IReadOnlyDictionary<string, ProviderSnapshot>> _latestSnapshots;
     private readonly Func<string, Task> _refreshProvider;
     private readonly Dictionary<string, DateTimeOffset> _pollUntil = new(StringComparer.OrdinalIgnoreCase);
-    private CancellationTokenSource _stop = new();
-    private IReadOnlyList<LoginStatus> _statuses = [];
+    private readonly HashSet<string> _polling = new(StringComparer.OrdinalIgnoreCase);
+    private readonly CancellationTokenSource _stop = new();
+    private bool _refreshing;
+    private bool _refreshQueued;
+    private bool _disposed;
 
-    public LoginWindowViewModel(ILoginStatusProvider provider, ILoginLauncher launcher, IClock clock, IDelay delay, Func<string, Task> refreshProvider)
-    { _provider = provider; _launcher = launcher; _clock = clock; _delay = delay; _refreshProvider = refreshProvider; }
+    public LoginWindowViewModel(ILoginStatusProvider provider, ILoginLauncher launcher, IClock clock, IDelay delay,
+        Func<IReadOnlyDictionary<string, ProviderSnapshot>> latestSnapshots, Func<string, Task> refreshProvider)
+    {
+        _provider = provider;
+        _launcher = launcher;
+        _clock = clock;
+        _delay = delay;
+        _latestSnapshots = latestSnapshots;
+        _refreshProvider = refreshProvider;
+    }
 
-    public IReadOnlyList<LoginStatus> Statuses { get => _statuses; private set { _statuses = value; Changed(); } }
+    public ObservableCollection<LoginStatusRowViewModel> Statuses { get; } = [];
     public event PropertyChangedEventHandler? PropertyChanged;
-    public async Task RefreshAsync(IReadOnlyDictionary<string, AIMonitorMini.Domain.ProviderSnapshot>? latest = null)
+
+    public async Task RefreshAsync()
     {
-        try { Statuses = await _provider.GetStatusesAsync(latest, _stop.Token); }
-        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
-        catch { Statuses = [new("claude", LoginState.Unknown, "Couldn't check", null), new("openai", LoginState.Unknown, "Couldn't check", null), new("agy", LoginState.Unknown, "Couldn't check", null)]; }
+        if (_disposed) return;
+        if (_refreshing) { _refreshQueued = true; return; }
+        _refreshing = true;
+        try
+        {
+            do
+            {
+                _refreshQueued = false;
+                IReadOnlyList<LoginStatus> statuses;
+                try { statuses = await _provider.GetStatusesAsync(_latestSnapshots(), _stop.Token); }
+                catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
+                catch
+                {
+                    statuses = [new("claude", LoginState.Unknown, "", null), new("openai", LoginState.Unknown, "", null), new("agy", LoginState.Unknown, "", null)];
+                }
+                PublishStatuses(statuses);
+            } while (_refreshQueued && !_stop.IsCancellationRequested);
+        }
+        finally { _refreshing = false; }
     }
-    public async Task LogInAsync(string providerId)
+
+    public Task LogInAsync(string providerId)
     {
-        var row = Statuses.FirstOrDefault(x => x.ProviderId == providerId);
-        if (row?.LoginCommand is null || _pollUntil.ContainsKey(providerId)) return;
-        if (!_launcher.TryLaunch(row.LoginCommand)) { Replace(row with { Detail = "Could not open a terminal." }); return; }
+        if (_disposed) return Task.CompletedTask;
+        var row = Statuses.FirstOrDefault(x => string.Equals(x.ProviderId, providerId, StringComparison.OrdinalIgnoreCase));
+        var command = row?.LoginCommand;
+        if (command is null) return Task.CompletedTask;
+        if (!_launcher.TryLaunch(command))
+        {
+            row!.ActionError = "Could not open a terminal.";
+            return Task.CompletedTask;
+        }
         _pollUntil[providerId] = _clock.UtcNow.AddMinutes(10);
-        _ = PollAsync(providerId);
+        row!.ActionError = null;
+        row.CanLogIn = true;
+        if (_polling.Add(providerId)) _ = PollAsync(providerId);
+        return Task.CompletedTask;
     }
+
     private async Task PollAsync(string id)
     {
         try
@@ -49,15 +135,54 @@ public sealed class LoginWindowViewModel : INotifyPropertyChanged, IDisposable
             while (!_stop.IsCancellationRequested && _pollUntil.TryGetValue(id, out var until) && _clock.UtcNow < until)
             {
                 await _delay.DelayAsync(TimeSpan.FromSeconds(5), _stop.Token);
+                var before = Statuses.FirstOrDefault(x => string.Equals(x.ProviderId, id, StringComparison.OrdinalIgnoreCase))?.State;
                 await RefreshAsync();
-                var row = Statuses.FirstOrDefault(x => x.ProviderId == id);
-                if (row?.State == LoginState.SignedIn) { _pollUntil.Remove(id); await _refreshProvider(id); return; }
+                var row = Statuses.FirstOrDefault(x => string.Equals(x.ProviderId, id, StringComparison.OrdinalIgnoreCase));
+                if (before != LoginState.SignedIn && row?.State == LoginState.SignedIn)
+                {
+                    _pollUntil.Remove(id);
+                    row.CanLogIn = true;
+                    await _refreshProvider(id);
+                    return;
+                }
             }
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
-        _pollUntil.Remove(id);
+        catch { }
+        finally
+        {
+            _pollUntil.Remove(id);
+            _polling.Remove(id);
+            var row = Statuses.FirstOrDefault(x => string.Equals(x.ProviderId, id, StringComparison.OrdinalIgnoreCase));
+            if (row is not null) row.CanLogIn = true;
+        }
     }
-    private void Replace(LoginStatus value) => Statuses = Statuses.Select(x => x.ProviderId == value.ProviderId ? value : x).ToArray();
-    private void Changed([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new(name));
-    public void Dispose() { _stop.Cancel(); _stop.Dispose(); }
+
+    private void PublishStatuses(IReadOnlyList<LoginStatus> statuses)
+    {
+        var existing = Statuses.ToDictionary(x => x.ProviderId, StringComparer.OrdinalIgnoreCase);
+        var updated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var status in statuses)
+        {
+            updated.Add(status.ProviderId);
+            if (existing.TryGetValue(status.ProviderId, out var row))
+            {
+                row.Update(status);
+                row.CanLogIn = status.LoginCommand is not null;
+            }
+            else
+                Statuses.Add(new(status, status.LoginCommand is not null));
+        }
+        for (var index = Statuses.Count - 1; index >= 0; index--)
+            if (!updated.Contains(Statuses[index].ProviderId)) Statuses.RemoveAt(index);
+        PropertyChanged?.Invoke(this, new(nameof(Statuses)));
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _stop.Cancel();
+        _stop.Dispose();
+    }
 }
