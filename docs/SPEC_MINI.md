@@ -545,3 +545,17 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   2. `EsptoolProcessRunner`: timeout รวม (ค่าเริ่ม 180 s) ครอบทั้งการรอ process **และ** การอ่าน stdout/stderr — เมื่อหมดเวลา kill tree แล้วรอ drain ไม่เกิน 5 s จากนั้นคืน `TimedOut` (ไม่ค้าง)
   3. `FirmwareFlasher`: หลังได้ pong ให้ตรวจ cancellation อีกครั้งก่อนตัดสิน Succeeded/บันทึก `LastFlashedFirmware` — ถูก cancel → OCE ตาม K24.8
   4. timeout 10 s ของ `FirmwareCatalog` และ 120 s ของ `FirmwareDownloader` รับจาก constructor (optional, ค่าเริ่มตามเดิม) เพื่อทดสอบได้
+
+## 26. คำตัดสินต่อ Reviewer1 P2 รอบสอง (2026-11-26)
+
+- **K39**
+  1. `RefreshAllUseCase`: ใช้ timer เดียว — เมื่อครบ timeout ต้อง **cancel token ของ client ก่อน** คืน `Timed out` เสมอ (K11) · ห้ามมีสอง timer แข่งกัน
+  2. `ClaudeLiveQuotaClient` ส่วนหัวคลาส (ctor, ValidateTimeout/MaxSupportedTimeout, GetSnapshotAsync) ต้องตรง 2.0: Missing/Invalid → `unauthorized: true`,
+     มี `ThrowIfCancellationRequested()` ก่อนแต่ละ branch, timeout เกิน `MaxSupportedTimeout` → `ArgumentOutOfRangeException`
+     · เทสต์ที่ port ห้ามแก้ assertion ของพฤติกรรมที่ยังคงอยู่ — คืน `Assert.True(snapshot.Unauthorized)` และเคส `uint.MaxValue`
+  3. `LoginStatusProvider` ค้น PATH: `Trim().Trim('"')` ก่อนตรวจ `IsPathFullyQualified` (เหมือน `AgyUsageRunner.ResolveExecutable`) ทั้ง claude และ agy
+  4. AGY Unknown: Detail = Error ของ snapshot เมื่อเป็นข้อความคงที่ที่ `AgyQuotaClient` สร้างเอง (ทั้ง 7 ข้อความ) — ให้ย้ายข้อความเหล่านั้นเป็น `const` ใน `AgyQuotaClient` แล้วอ้างจาก allowlist
+  5. header `// Ported from AIMonitor 2.0 <path>` ทุกไฟล์ใต้ `src/**/Providers/**` ที่มาจาก 2.0
+  6. nit ทั้งหมดให้คืนพฤติกรรม 2.0: signed-in ไม่มี executable → configured true + Connected · Limited → configured false, ไม่มี error, เหตุผลอยู่ใน hint ·
+     ThrowIfCancellationRequested ก่อน early return · port `Meters_GoldenCodexRateLimitsFixture_MapsEveryWindowInServerOrder` พร้อม fixture (สังเคราะห์)
+  7. ห้าม log / แสดง `ProviderSnapshot` หรือ `DetectionInfo` ทั้งก้อน (`ToString()`) ที่ใดเลย — log ได้เฉพาะข้อความคงที่ + ชื่อชนิด exception (ย้ำ K30.10)
