@@ -5,5 +5,6 @@ internal sealed class FlashWindowOpener(FlashDependencies dependencies) : IFlash
 {
     private readonly FlashDependencies _dependencies = dependencies ?? throw new ArgumentNullException(nameof(dependencies));
 
+    public bool IsSuspended => FlashWindowHost.IsSuspended;
     public void ShowOrActivate() => FlashWindowHost.ShowOrActivate(_dependencies);
 }
