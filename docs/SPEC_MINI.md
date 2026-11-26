@@ -708,3 +708,4 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   - `FindAnotherPort` → scan ทั้งหมด → `PickBoard` → ตั้ง `SelectedPort` · ไม่ flash · StatusMessage `"Selected <port>. Press Flash to continue."` หรือ `BoardPortClassifier.NoBoardFoundMessage`
   - `DoNothing` → ไม่ flash · StatusMessage `"Flash cancelled."`
   - การกด Flash ครั้งถัดไปผ่านการยืนยันของ window ตามเดิม (ข้อความยืนยันระบุชื่อพอร์ตที่เลือกอยู่)
+- **K46** ผู้ใช้กด `"Cancel"` ในหน้าต่าง force close → ไม่แสดง balloon ใด ๆ (เป็นการเลือกของผู้ใช้) · balloon `"Could not close AIMonitor."` แสดงเฉพาะเมื่อ `ForceClose` คืน false
