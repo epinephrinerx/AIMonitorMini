@@ -173,13 +173,22 @@ public sealed partial class FirmwareCatalog
                 return new FirmwareCatalogResult(null, "Latest release has no firmware file");
             }
 
-            var tagName = root.TryGetProperty("tag_name", out var tagProp) ? tagProp.GetString() : null;
-            if (!FirmwareVersion.TryParseTag(tagName, out var version) || version is null)
+            if (!root.TryGetProperty("tag_name", out var tagProp) ||
+                tagProp.ValueKind != JsonValueKind.String)
             {
                 return new FirmwareCatalogResult(null, "Latest release has no firmware file");
             }
 
-            var expectedAssetName = $"aimonitor-cyd-{version.Tag}.bin";
+            var tagName = tagProp.GetString();
+            if (string.IsNullOrEmpty(tagName) ||
+                tagName.Any(char.IsWhiteSpace) ||
+                !FirmwareVersion.TryParseTag(tagName, out var version) ||
+                version is null)
+            {
+                return new FirmwareCatalogResult(null, "Latest release has no firmware file");
+            }
+
+            var expectedAssetName = $"aimonitor-cyd-{tagName}.bin";
             if (!root.TryGetProperty("assets", out var assetsProp) ||
                 assetsProp.ValueKind != JsonValueKind.Array)
             {
@@ -188,17 +197,19 @@ public sealed partial class FirmwareCatalog
 
             foreach (var asset in assetsProp.EnumerateArray())
             {
-                var name = asset.TryGetProperty("name", out var nameProp) ? nameProp.GetString() : null;
+                var name = asset.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String
+                    ? nameProp.GetString()
+                    : null;
                 if (!string.Equals(name, expectedAssetName, StringComparison.Ordinal))
                 {
                     continue;
                 }
 
-                var downloadUrl = asset.TryGetProperty("browser_download_url", out var urlProp)
+                var downloadUrl = asset.TryGetProperty("browser_download_url", out var urlProp) &&
+                                  urlProp.ValueKind == JsonValueKind.String
                     ? urlProp.GetString()
                     : null;
-                if (string.IsNullOrWhiteSpace(downloadUrl) ||
-                    !downloadUrl.StartsWith(ReleaseDownloadPrefix, StringComparison.Ordinal))
+                if (!FirmwareDownloader.IsAllowedDownloadUrl(downloadUrl))
                 {
                     continue;
                 }
@@ -206,12 +217,13 @@ public sealed partial class FirmwareCatalog
                 var size = asset.TryGetProperty("size", out var sizeProp) && sizeProp.TryGetInt64(out var s)
                     ? s
                     : 0L;
-                var digest = asset.TryGetProperty("digest", out var digestProp)
+                var digest = asset.TryGetProperty("digest", out var digestProp) &&
+                             digestProp.ValueKind == JsonValueKind.String
                     ? digestProp.GetString()
                     : null;
 
                 return new FirmwareCatalogResult(
-                    new OnlineFirmwareRelease(version, name!, downloadUrl, size, digest),
+                    new OnlineFirmwareRelease(version, name!, downloadUrl!, size, digest),
                     null);
             }
 

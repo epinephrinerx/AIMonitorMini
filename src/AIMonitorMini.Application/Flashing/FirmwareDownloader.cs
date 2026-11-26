@@ -13,6 +13,17 @@ public sealed class FirmwareDownloader
         "https://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/";
 
     public const long MaxFirmwareBytes = 8 * 1024 * 1024;
+    public static readonly TimeSpan BodyReadTimeout = TimeSpan.FromSeconds(120);
+
+    public static bool IsAllowedDownloadUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        return uri.AbsoluteUri.StartsWith(AllowedDownloadUrlPrefix, StringComparison.Ordinal);
+    }
 
     private readonly HttpClient _httpClient;
     private readonly string _targetDirectory;
@@ -43,7 +54,7 @@ public sealed class FirmwareDownloader
             return new FirmwareDownloadResult(false, null, "Release has no checksum; not flashing");
         }
 
-        if (!release.DownloadUrl.StartsWith(AllowedDownloadUrlPrefix, StringComparison.Ordinal))
+        if (!IsAllowedDownloadUrl(release.DownloadUrl))
         {
             return new FirmwareDownloadResult(false, null, "Download failed: Untrusted download URL");
         }
@@ -53,25 +64,26 @@ public sealed class FirmwareDownloader
             return new FirmwareDownloadResult(false, null, "Firmware file is too large; not flashing.");
         }
 
-        Directory.CreateDirectory(_targetDirectory);
         var finalPath = Path.Combine(_targetDirectory, release.AssetName);
         var partPath = finalPath + ".part";
 
-        if (File.Exists(finalPath))
-        {
-            var existingHash = await ComputeSha256HexAsync(finalPath, cancellationToken).ConfigureAwait(false);
-            if (string.Equals(existingHash, expectedHash, StringComparison.OrdinalIgnoreCase))
-            {
-                return new FirmwareDownloadResult(true, finalPath, null);
-            }
-
-            TryDeleteFile(finalPath);
-        }
-
-        TryDeleteFile(partPath);
-
         try
         {
+            Directory.CreateDirectory(_targetDirectory);
+
+            if (File.Exists(finalPath))
+            {
+                var existingHash = await ComputeSha256HexAsync(finalPath, cancellationToken).ConfigureAwait(false);
+                if (string.Equals(existingHash, expectedHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new FirmwareDownloadResult(true, finalPath, null);
+                }
+
+                TryDeleteFile(finalPath);
+            }
+
+            TryDeleteFile(partPath);
+
             using var request = new HttpRequestMessage(HttpMethod.Get, release.DownloadUrl);
             request.Headers.UserAgent.ParseAdd($"AIMonitorMini/{appVersion}");
 
@@ -93,13 +105,16 @@ public sealed class FirmwareDownloader
                 return new FirmwareDownloadResult(false, null, "Firmware file is too large; not flashing.");
             }
 
-            await using (var remoteStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
+            using var bodyCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            bodyCts.CancelAfter(BodyReadTimeout);
+
+            await using (var remoteStream = await response.Content.ReadAsStreamAsync(bodyCts.Token).ConfigureAwait(false))
             await using (var fileStream = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 var buffer = new byte[81920];
                 long totalRead = 0;
                 int bytesRead;
-                while ((bytesRead = await remoteStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+                while ((bytesRead = await remoteStream.ReadAsync(buffer, bodyCts.Token).ConfigureAwait(false)) > 0)
                 {
                     totalRead += bytesRead;
                     if (totalRead > MaxFirmwareBytes)
@@ -109,7 +124,7 @@ public sealed class FirmwareDownloader
                         return new FirmwareDownloadResult(false, null, "Firmware file is too large; not flashing.");
                     }
 
-                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken).ConfigureAwait(false);
+                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), bodyCts.Token).ConfigureAwait(false);
                 }
             }
 
@@ -123,10 +138,15 @@ public sealed class FirmwareDownloader
             File.Move(partPath, finalPath, overwrite: true);
             return new FirmwareDownloadResult(true, finalPath, null);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             TryDeleteFile(partPath);
             throw;
+        }
+        catch (OperationCanceledException)
+        {
+            TryDeleteFile(partPath);
+            return new FirmwareDownloadResult(false, null, "Download failed: Request timed out");
         }
         catch (Exception ex)
         {
@@ -138,13 +158,13 @@ public sealed class FirmwareDownloader
     private static bool TryExtractSha256(string? digest, out string hex)
     {
         hex = string.Empty;
-        if (string.IsNullOrWhiteSpace(digest) ||
-            !digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrEmpty(digest) ||
+            !digest.StartsWith("sha256:", StringComparison.Ordinal))
         {
             return false;
         }
 
-        var candidate = digest["sha256:".Length..].Trim();
+        var candidate = digest["sha256:".Length..];
         if (candidate.Length != 64)
         {
             return false;

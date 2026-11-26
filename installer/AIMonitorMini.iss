@@ -34,4 +34,14 @@ Filename: "{app}\AIMonitorMini.exe"; Description: "Start AIMonitor Mini"; Flags:
 Filename: "{app}\AIMonitorMini.exe"; Parameters: "--flash"; Description: "Flash the ESP32 board now"; Flags: postinstall unchecked nowait skipifsilent
 
 [UninstallRun]
-Filename: "taskkill"; Parameters: "/F /IM AIMonitorMini.exe"; Flags: runhidden; RunOnceId: "KillAIMonitorMini"
+Filename: "taskkill"; Parameters: "/F /T /IM AIMonitorMini.exe"; Flags: runhidden; RunOnceId: "KillAIMonitorMini"
+Filename: "taskkill"; Parameters: "/F /IM esptool.exe"; Flags: runhidden; RunOnceId: "KillEsptool"
+
+[Code]
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'AIMonitorMini');
+  end;
+end;
