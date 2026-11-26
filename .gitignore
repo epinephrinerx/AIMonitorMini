@@ -17,3 +17,4 @@ third_party/downloads/
 # local agent settings
 .claude/settings.local.json
 artifacts/handoff/*.log
+.worktrees/
