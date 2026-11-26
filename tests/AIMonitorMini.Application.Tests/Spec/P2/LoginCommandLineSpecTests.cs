@@ -5,7 +5,7 @@ namespace AIMonitorMini.Application.Tests.Spec.P2;
 /// <summary>
 /// SPEC_MINI K16 + K25: LoginCommandLine.Build(LoginCommand) returns the cmd.exe argument string or null.
 /// Uses real (empty) files in a private temp directory because K16 requires the file to exist.
-/// Open questions: Q3 (empty-args trailing space), Q4 (is the fixed-argument-set enforced in Build?).
+/// Questions resolved by K27.
 /// </summary>
 public sealed class LoginCommandLineSpecTests : IDisposable
 {
@@ -59,8 +59,8 @@ public sealed class LoginCommandLineSpecTests : IDisposable
 
         var line = LoginCommandLine.Build(new LoginCommand(exe, []));
 
-        // SPEC K16: AGY Arguments = []. Whether a trailing space precedes the last quote is not specified (Q3).
-        Assert.True(line == $"/k \"\"{exe}\"\"" || line == $"/k \"\"{exe}\" \"", line);
+        // SPEC K27(2): AGY with no arguments -> exactly /k ""<exe>""
+        Assert.Equal($"/k \"\"{exe}\"\"", line);
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public sealed class LoginCommandLineSpecTests : IDisposable
     {
         var exe = MakeFile("bin", "claude.exe");
 
-        // SPEC K16: "Arguments มาจากชุดคงที่เท่านั้น" (Q4: assumed to be enforced by Build).
+        // SPEC K16: "Arguments มาจากชุดคงที่เท่านั้น" (K27(3): Build enforces it).
         Assert.Null(LoginCommandLine.Build(new LoginCommand(exe, args)));
     }
 }

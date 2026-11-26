@@ -8,7 +8,7 @@ namespace AIMonitorMini.Infrastructure.Tests.Spec.P2;
 
 /// <summary>
 /// SPEC_MINI V6 + K3 + K2 + K16 (argument sets) + V4 (ids). Credential readers and the file system are fakes.
-/// Open questions: Q5 (LoginCommand when SignedIn), Q6 (AGY non-Ok snapshot with no Detection).
+/// Questions resolved by K27.
 /// </summary>
 public sealed class LoginStatusSpecTests
 {
@@ -119,13 +119,10 @@ public sealed class LoginStatusSpecTests
         var s = all["claude"];
         Assert.Equal(expected, s.State); // SPEC V6
         AssertNoSecrets(s);
-        if (expected != LoginState.SignedIn)
-        {
-            // SPEC V6 + K16: LoginCommand = "<path>" auth login
-            Assert.NotNull(s.LoginCommand);
-            Assert.Equal(ClaudeExe, s.LoginCommand!.ExecutablePath);
-            Assert.Equal(["auth", "login"], s.LoginCommand.Arguments);
-        }
+        // SPEC V6 + K16 + K27(4): LoginCommand is non-null whenever the tool is found, including SignedIn.
+        Assert.NotNull(s.LoginCommand);
+        Assert.Equal(ClaudeExe, s.LoginCommand!.ExecutablePath);
+        Assert.Equal(["auth", "login"], s.LoginCommand.Arguments);
     }
 
     [Theory]
@@ -148,7 +145,7 @@ public sealed class LoginStatusSpecTests
     {
         var all = await Query(EnvWith(), claude: ClaudeCredentialStatus.Found);
 
-        // SPEC V6: ToolMissing only applies "ถ้าไม่ใช่ SignedIn". (LoginCommand here is unspecified - Q5.)
+        // SPEC V6: ToolMissing only applies "ถ้าไม่ใช่ SignedIn".
         Assert.Equal(LoginState.SignedIn, all["claude"].State);
         AssertNoSecrets(all["claude"]);
     }
@@ -207,12 +204,10 @@ public sealed class LoginStatusSpecTests
         Assert.Equal(expected, s.State); // SPEC V6
         AssertNoSecrets(s);
         AssertNoForbiddenCodexWords(s.Detail); // SPEC K2
-        if (expected != LoginState.SignedIn)
-        {
-            Assert.NotNull(s.LoginCommand);
-            Assert.Equal(CodexExe, s.LoginCommand!.ExecutablePath);
-            Assert.Equal(["login"], s.LoginCommand.Arguments); // SPEC K16
-        }
+        // SPEC K27(4)
+        Assert.NotNull(s.LoginCommand);
+        Assert.Equal(CodexExe, s.LoginCommand!.ExecutablePath);
+        Assert.Equal(["login"], s.LoginCommand.Arguments); // SPEC K16
     }
 
     private static void AssertNoForbiddenCodexWords(string text)
@@ -273,6 +268,8 @@ public sealed class LoginStatusSpecTests
         var all = await Query(EnvWith(AgyExe), latest: Agy(AgyOk()));
 
         Assert.Equal(LoginState.SignedIn, all["agy"].State); // SPEC K3
+        Assert.Equal(AgyExe, all["agy"].LoginCommand!.ExecutablePath); // SPEC K27(4)
+        Assert.Empty(all["agy"].LoginCommand!.Arguments);
     }
 
     [Fact]
@@ -313,7 +310,7 @@ public sealed class LoginStatusSpecTests
     {
         var all = await Query(EnvWith(AgyExe), latest: Agy(new ProviderSnapshot("agy", error: "Refresh failed")));
 
-        // SPEC V6 "อื่น ๆ -> NotSignedIn" (Q6: K3 only defines the Detection-based cases).
+        // SPEC V6 "อื่น ๆ -> NotSignedIn" (K27(5)).
         Assert.Equal(LoginState.NotSignedIn, all["agy"].State);
         Assert.Equal("Refresh failed", all["agy"].Detail);
     }

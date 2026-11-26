@@ -21,10 +21,13 @@ internal sealed class P2FakeClient(Func<ProviderSnapshotRequest, CancellationTok
 
     public CancellationToken ReceivedToken { get; private set; }
 
+    public ProviderSnapshotRequest? ReceivedRequest { get; private set; }
+
     public Task<ProviderSnapshot> GetSnapshotAsync(ProviderSnapshotRequest request, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _calls);
         ReceivedToken = cancellationToken;
+        ReceivedRequest = request;
         Started.TrySetResult();
         return behaviour(request, cancellationToken);
     }

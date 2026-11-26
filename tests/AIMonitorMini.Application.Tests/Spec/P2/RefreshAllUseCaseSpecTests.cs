@@ -5,8 +5,7 @@ namespace AIMonitorMini.Application.Tests.Spec.P2;
 
 /// <summary>
 /// SPEC_MINI V5 + K9 + K11 + K25 (+ V4 ids). Client order given to the use case is claude, openai, agy.
-/// Open question Q1: the spec does not say how the use case learns which provider id a throwing/hanging client
-/// belongs to (IProviderQuotaClient has no id); these tests assume it is the position claude, openai, agy.
+/// Per K27(1) the use case takes ProviderRegistration(Id, Name, Client) and keys results by Id.
 /// </summary>
 public sealed class RefreshAllUseCaseSpecTests
 {
@@ -17,7 +16,15 @@ public sealed class RefreshAllUseCaseSpecTests
 
     private static RefreshAllUseCase Create(
         P2FakeClient claude, P2FakeClient openai, P2FakeClient agy, TimeSpan? timeout = null) =>
-        new([claude, openai, agy], new P2FakeClock(Now), timeout ?? ShortTimeout);
+        new(Registrations(claude, openai, agy), new P2FakeClock(Now), timeout ?? ShortTimeout);
+
+    // SPEC K27(1): registrations carry the id (key) and display name.
+    private static ProviderRegistration[] Registrations(P2FakeClient claude, P2FakeClient openai, P2FakeClient agy) =>
+    [
+        new("claude", "Claude", claude),
+        new("openai", "Codex", openai),
+        new("agy", "Antigravity", agy),
+    ];
 
     private static async Task<IReadOnlyDictionary<string, ProviderSnapshot>> Run(RefreshAllUseCase useCase)
     {
@@ -240,5 +247,50 @@ public sealed class RefreshAllUseCaseSpecTests
 
         Assert.Equal(2, claude.Calls);
         Assert.Equal(3, second.Count);
+    }
+
+    [Fact]
+    public async Task Request_is_passed_to_every_client_unchanged()
+    {
+        var claude = P2FakeClient.Ok("claude");
+        var openai = P2FakeClient.Ok("openai");
+        var agy = P2FakeClient.Ok("agy");
+        var request = new ProviderSnapshotRequest(["agy"], "claude");
+        var useCase = Create(claude, openai, agy);
+
+        await useCase.RefreshAsync(request, CancellationToken.None);
+
+        // SPEC K27(7)
+        Assert.Same(request, claude.ReceivedRequest);
+        Assert.Same(request, openai.ReceivedRequest);
+        Assert.Same(request, agy.ReceivedRequest);
+    }
+
+    [Fact]
+    public async Task Client_throwing_OperationCanceled_without_caller_cancel_or_timeout_is_Refresh_failed()
+    {
+        var openai = P2FakeClient.Throws(new OperationCanceledException());
+
+        var result = await Run(Create(P2FakeClient.Ok("claude"), openai, P2FakeClient.Ok("agy"), TimeSpan.FromSeconds(30)));
+
+        // SPEC K27(6)
+        Assert.Equal("Refresh failed", result["openai"].Error);
+        Assert.True(result["claude"].Ok);
+        Assert.True(result["agy"].Ok);
+    }
+
+    [Fact]
+    public async Task Result_key_comes_from_registration_id_not_from_snapshot_or_position()
+    {
+        // SPEC K27(1): "ผลลัพธ์ key ด้วย Id".
+        var useCase = new RefreshAllUseCase(
+            [new ProviderRegistration("agy", "Antigravity", P2FakeClient.Throws(new IOException()))],
+            new P2FakeClock(Now),
+            ShortTimeout);
+
+        var result = await Run(useCase);
+
+        Assert.Equal(["agy"], result.Keys);
+        Assert.Equal("agy", result["agy"].ProviderId);
     }
 }
