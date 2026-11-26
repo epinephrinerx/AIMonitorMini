@@ -1,4 +1,4 @@
-// Ported from AIMonitor 2.0 tests/AIMonitorMini.Domain.Tests/ProviderSnapshotTests.cs
+// Ported from AIMonitor 2.0 tests/AIMonitor.Domain.Tests/ProviderSnapshotTests.cs
 using AIMonitorMini.Domain;
 
 namespace AIMonitorMini.Domain.Tests;

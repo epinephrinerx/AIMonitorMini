@@ -29,7 +29,7 @@ public enum DisplayFeedState
 /// All port I/O happens on one background loop (<see cref="Start"/>); <see cref="Configure"/> and
 /// <see cref="Publish"/> only record state and wake it.
 /// </summary>
-public sealed class DisplayFeed : IDisposable
+public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
 {
     public const string AutoPort = "auto";
     public const string PingLine = "ping";
@@ -60,9 +60,9 @@ public sealed class DisplayFeed : IDisposable
     private string? _connectedPort;
     private int _suspendDepth;
 
-    // Owned by the loop (Step) only.
     private ISerialDisplayConnection? _connection;
     private string? _connectionSetting;
+    private int _activeSteps;
     private DateTimeOffset _nextAttempt = DateTimeOffset.MinValue;
     private DateTimeOffset? _lastSent;
 
@@ -177,21 +177,63 @@ public sealed class DisplayFeed : IDisposable
         lock (_gate)
         {
             _suspendDepth++;
-            if (_disposed || (_state == DisplayFeedState.Off && _connection is null))
+            if (_disposed || (_state == DisplayFeedState.Off && _connection is null && _activeSteps == 0))
             {
-                return cancellationToken.IsCancellationRequested
-                    ? Task.FromCanceled(cancellationToken)
-                    : Task.CompletedTask;
+                if (!_disposed)
+                {
+                    // Wake outside lock below
+                }
+                else
+                {
+                    return cancellationToken.IsCancellationRequested
+                        ? Task.FromCanceled(cancellationToken)
+                        : Task.CompletedTask;
+                }
             }
-
-            waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _suspendWaiters.Add(waiter);
+            else
+            {
+                waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _suspendWaiters.Add(waiter);
+            }
         }
 
         Wake();
-        return cancellationToken.CanBeCanceled
-            ? waiter.Task.WaitAsync(cancellationToken)
-            : waiter.Task;
+        if (waiter is null)
+        {
+            return cancellationToken.IsCancellationRequested
+                ? Task.FromCanceled(cancellationToken)
+                : Task.CompletedTask;
+        }
+
+        if (!cancellationToken.CanBeCanceled)
+        {
+            return waiter.Task;
+        }
+
+        var registration = cancellationToken.Register(static state =>
+        {
+            var (feed, tcs, token) = ((DisplayFeed, TaskCompletionSource, CancellationToken))state!;
+            lock (feed._gate)
+            {
+                feed._suspendWaiters.Remove(tcs);
+            }
+
+            tcs.TrySetCanceled(token);
+        }, (this, waiter, cancellationToken));
+
+        return AwaitSuspendWaiterAsync(waiter.Task, registration);
+    }
+
+    private static async Task AwaitSuspendWaiterAsync(Task task, CancellationTokenRegistration registration)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        finally
+        {
+            await registration.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -200,6 +242,7 @@ public sealed class DisplayFeed : IDisposable
     public void Resume()
     {
         bool shouldWake = false;
+        List<TaskCompletionSource>? waiters = null;
         lock (_gate)
         {
             if (_disposed || _suspendDepth == 0)
@@ -212,6 +255,19 @@ public sealed class DisplayFeed : IDisposable
             {
                 _nextAttempt = DateTimeOffset.MinValue;
                 shouldWake = true;
+                if (_suspendWaiters.Count > 0)
+                {
+                    waiters = [.. _suspendWaiters];
+                    _suspendWaiters.Clear();
+                }
+            }
+        }
+
+        if (waiters is not null)
+        {
+            foreach (var waiter in waiters)
+            {
+                waiter.TrySetResult();
             }
         }
 
@@ -237,6 +293,26 @@ public sealed class DisplayFeed : IDisposable
     /// </summary>
     public void Step()
     {
+        lock (_gate)
+        {
+            _activeSteps++;
+        }
+
+        try
+        {
+            StepCore();
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _activeSteps--;
+            }
+        }
+    }
+
+    private void StepCore()
+    {
         bool enabled;
         bool suspended;
         string portSetting;
@@ -244,6 +320,11 @@ public sealed class DisplayFeed : IDisposable
         bool dirty;
         lock (_gate)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             enabled = _enabled;
             suspended = _suspendDepth > 0;
             portSetting = _portSetting;
@@ -259,19 +340,47 @@ public sealed class DisplayFeed : IDisposable
         }
 
         var now = _clock.UtcNow;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            enabled = _enabled;
+            suspended = _suspendDepth > 0;
+            portSetting = _portSetting;
+        }
+
+        if (suspended)
+        {
+            CloseConnection(DisplayFeedState.Off);
+            CompleteSuspendWaiters();
+            return;
+        }
+
         if (!enabled)
         {
             CloseConnection(DisplayFeedState.Off);
             return;
         }
 
-        if (_connection is not null
-            && !string.Equals(_connectionSetting, portSetting, StringComparison.OrdinalIgnoreCase))
+        bool needsDisconnectForPortChange;
+        bool needsConnect;
+        lock (_gate)
         {
-            CloseConnection(DisplayFeedState.Searching);
+            needsDisconnectForPortChange = _connection is not null
+                && !string.Equals(_connectionSetting, portSetting, StringComparison.OrdinalIgnoreCase);
+            needsConnect = _connection is null;
         }
 
-        if (_connection is null)
+        if (needsDisconnectForPortChange)
+        {
+            CloseConnection(DisplayFeedState.Searching);
+            needsConnect = true;
+        }
+
+        if (needsConnect)
         {
             DateTimeOffset nextAttempt;
             lock (_gate)
@@ -291,18 +400,40 @@ public sealed class DisplayFeed : IDisposable
                 lock (_gate)
                 {
                     _nextAttempt = now + RetryInterval;
+                    if (_suspendDepth > 0)
+                    {
+                        _state = DisplayFeedState.Off;
+                    }
+                }
+
+                if (_suspendDepth > 0)
+                {
+                    CompleteSuspendWaiters();
                 }
 
                 return;
             }
 
-            _connection = connection;
-            _connectionSetting = portSetting;
-            _lastSent = null;
+            bool rejected;
             lock (_gate)
             {
-                _state = DisplayFeedState.Connected;
-                _connectedPort = connection.PortName;
+                rejected = _disposed || _suspendDepth > 0 || !_enabled;
+                if (!rejected)
+                {
+                    _connection = connection;
+                    _connectionSetting = portSetting;
+                    _lastSent = null;
+                    _state = DisplayFeedState.Connected;
+                    _connectedPort = connection.PortName;
+                }
+            }
+
+            if (rejected)
+            {
+                SafeDispose(connection);
+                CloseConnection(DisplayFeedState.Off);
+                CompleteSuspendWaiters();
+                return;
             }
         }
 
@@ -327,9 +458,25 @@ public sealed class DisplayFeed : IDisposable
             return;
         }
 
+        ISerialDisplayConnection? conn;
+        lock (_gate)
+        {
+            if (_disposed || _suspendDepth > 0)
+            {
+                return;
+            }
+
+            conn = _connection;
+        }
+
+        if (conn is null)
+        {
+            return;
+        }
+
         try
         {
-            _connection.WriteLine(line);
+            conn.WriteLine(line);
             _lastSent = now;
             lock (_gate)
             {
@@ -371,6 +518,14 @@ public sealed class DisplayFeed : IDisposable
 
         foreach (var name in candidates)
         {
+            lock (_gate)
+            {
+                if (_disposed || _suspendDepth > 0)
+                {
+                    return null;
+                }
+            }
+
             ISerialDisplayConnection? connection = null;
             try
             {
@@ -403,14 +558,17 @@ public sealed class DisplayFeed : IDisposable
 
     private void CloseConnection(DisplayFeedState state)
     {
-        SafeDispose(_connection);
-        _connection = null;
-        _connectionSetting = null;
+        ISerialDisplayConnection? conn;
         lock (_gate)
         {
+            conn = _connection;
+            _connection = null;
+            _connectionSetting = null;
             _state = state;
             _connectedPort = null;
         }
+
+        SafeDispose(conn);
     }
 
     private void CompleteSuspendWaiters()
@@ -418,7 +576,7 @@ public sealed class DisplayFeed : IDisposable
         List<TaskCompletionSource>? waiters = null;
         lock (_gate)
         {
-            if (_suspendWaiters.Count > 0)
+            if ((_disposed || _connection is null) && _suspendWaiters.Count > 0)
             {
                 waiters = [.. _suspendWaiters];
                 _suspendWaiters.Clear();

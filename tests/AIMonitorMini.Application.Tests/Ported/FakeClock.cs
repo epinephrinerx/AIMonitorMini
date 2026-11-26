@@ -1,4 +1,4 @@
-// Ported from AIMonitor 2.0 tests/AIMonitorMini.TestSupport/FakeClock.cs
+// Ported from AIMonitor 2.0 tests/AIMonitor.TestSupport/FakeClock.cs
 using AIMonitorMini.Application.Time;
 
 namespace AIMonitorMini.TestSupport;
