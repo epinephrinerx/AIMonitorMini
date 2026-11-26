@@ -497,3 +497,7 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   9. `FileLog`: บรรทัดที่ยาวเกิน cap → หมุนแล้วเขียนตัดให้ไฟล์ ≤ cap (K31.5)
   10. กด Log in ซ้ำได้: เปิด terminal ใหม่และเริ่มนับ 10 นาทีใหม่
   11. exception ในการตรวจ first-run หลัง tray ขึ้นแล้ว → log และทำงานต่อ ไม่ Shutdown · handler ของ single-instance ใช้ `Dispatcher.BeginInvoke` · การเปิด Flash ซ้ำต้อง idempotent
+- **K34** (เพิ่มจาก Reviewer2 P3)
+  1. ห้ามมี warning ใด (เช่น CS1998 async ที่ไม่มี await) — G8
+  2. instance ที่สองกับ `--flash`: เมื่อ set EventWaitHandle สำเร็จให้จบทันที ไม่ส่ง pipe ซ้ำ · รวมทั้งหมดต้องจบภายใน 5 s (K12)
+  3. callback refresh-provider เรียกเฉพาะเมื่อสถานะ **เปลี่ยน** จากไม่ใช่ SignedIn เป็น SignedIn ระหว่าง poll (แถวที่ SignedIn อยู่แล้วตอนกด Log in → ไม่เรียก)
