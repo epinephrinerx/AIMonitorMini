@@ -52,27 +52,36 @@ public sealed class PortAvailabilityScanner(
         var entries = new List<PortScanEntry>(ports.Count);
         foreach (var boardPort in ports)
         {
-            string? activePort = null;
-            try
-            {
-                activePort = _miniActivePort();
-            }
-            catch (Exception)
-            {
-                // Ignore active-port lookup errors and fall back to probing.
-            }
-
-            if (!string.IsNullOrWhiteSpace(activePort)
-                && string.Equals(boardPort.PortName, activePort, StringComparison.OrdinalIgnoreCase))
-            {
-                entries.Add(new PortScanEntry(boardPort, PortAvailability.UsedByMini));
-                continue;
-            }
-
-            entries.Add(new PortScanEntry(boardPort, ProbeAvailability(boardPort.PortName)));
+            entries.Add(new PortScanEntry(boardPort, Check(boardPort.PortName)));
         }
 
         return entries;
+    }
+
+    public PortAvailability Check(string portName)
+    {
+        if (string.IsNullOrWhiteSpace(portName))
+        {
+            return PortAvailability.Unavailable;
+        }
+
+        string? activePort = null;
+        try
+        {
+            activePort = _miniActivePort();
+        }
+        catch (Exception)
+        {
+            // Ignore active-port lookup errors and fall back to probing.
+        }
+
+        if (!string.IsNullOrWhiteSpace(activePort)
+            && string.Equals(portName, activePort, StringComparison.OrdinalIgnoreCase))
+        {
+            return PortAvailability.UsedByMini;
+        }
+
+        return ProbeAvailability(portName);
     }
 
     public static BoardPort? PickBoard(IReadOnlyList<PortScanEntry> entries)
