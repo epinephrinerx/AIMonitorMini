@@ -1,4 +1,4 @@
-// Ported from AIMonitor 2.0 tests/AIMonitorMini.TestSupport/FakeSerialDisplayPort.cs
+// Ported from AIMonitor 2.0 tests/AIMonitor.TestSupport/FakeSerialDisplayPort.cs
 using AIMonitorMini.Application.Display;
 
 namespace AIMonitorMini.TestSupport;

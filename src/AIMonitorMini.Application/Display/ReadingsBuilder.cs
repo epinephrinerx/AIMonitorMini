@@ -78,7 +78,7 @@ public sealed class ReadingsBuilder
             return "Connected";
         }
 
-        return !string.IsNullOrWhiteSpace(snapshot.Error) ? "Error" : "Not connected";
+        return snapshot.Error is not null ? "Error" : "Not connected";
     }
 
     private static bool IsConfigured(ProviderSnapshot snapshot)
@@ -96,9 +96,9 @@ public sealed class ReadingsBuilder
     private static string ResolveDetail(ProviderSnapshot snapshot, string status)
     {
         string raw =
-            !string.IsNullOrEmpty(snapshot.Error) ? snapshot.Error :
-            !string.IsNullOrEmpty(snapshot.Detection?.Hint) ? snapshot.Detection.Hint :
-            !string.IsNullOrEmpty(snapshot.SetupHint) ? snapshot.SetupHint :
+            !string.IsNullOrWhiteSpace(snapshot.Error) ? snapshot.Error :
+            !string.IsNullOrWhiteSpace(snapshot.Detection?.Hint) ? snapshot.Detection.Hint :
+            !string.IsNullOrWhiteSpace(snapshot.SetupHint) ? snapshot.SetupHint :
             status;
 
         return raw

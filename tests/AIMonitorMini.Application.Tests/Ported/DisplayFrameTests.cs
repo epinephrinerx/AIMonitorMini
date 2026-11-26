@@ -1,4 +1,4 @@
-// Ported from AIMonitor 2.0 tests/AIMonitorMini.Presentation.Wpf.Tests/DisplayFrameTests.cs
+// Ported from AIMonitor 2.0 tests/AIMonitor.Presentation.Wpf.Tests/DisplayFrameTests.cs
 using System.Text.Json;
 using AIMonitorMini.Application.Display;
 using AIMonitorMini.Domain;
