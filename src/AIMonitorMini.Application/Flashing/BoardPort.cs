@@ -68,7 +68,7 @@ public static partial class BoardPortClassifier
                 continue;
             }
 
-            var description = record.Name.Trim();
+            var description = ComPortRegex().Replace(record.Name.Trim(), string.Empty);
             var isLikely = IsLikelyBoardPnpId(record.PnpDeviceId);
             ports.Add(new BoardPort(portName, description, isLikely));
         }
@@ -110,6 +110,6 @@ public static partial class BoardPortClassifier
         return int.TryParse(portName.AsSpan(3), out var num) ? num : int.MaxValue;
     }
 
-    [GeneratedRegex(@"\(COM(\d+)\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\s*\(COM(\d+)\)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ComPortRegex();
 }

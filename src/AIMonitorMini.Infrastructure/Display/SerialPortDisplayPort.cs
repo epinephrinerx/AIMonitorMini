@@ -24,16 +24,7 @@ public sealed class SerialPortDisplayPort : ISerialDisplayPort
 
     public ISerialDisplayConnection Open(string portName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(portName);
-        var port = new SerialPort(portName, BaudRate, Parity.None, 8, StopBits.One)
-        {
-            Handshake = Handshake.None,
-            DtrEnable = false,
-            RtsEnable = false,
-            NewLine = "\n",
-            Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-            WriteTimeout = (int)WriteTimeout.TotalMilliseconds,
-        };
+        var port = CreatePort(portName);
         try
         {
             port.Open();
@@ -44,6 +35,20 @@ public sealed class SerialPortDisplayPort : ISerialDisplayPort
             port.Dispose();
             throw;
         }
+    }
+
+    internal static SerialPort CreatePort(string portName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(portName);
+        return new SerialPort(portName, BaudRate, Parity.None, 8, StopBits.One)
+        {
+            Handshake = Handshake.None,
+            DtrEnable = false,
+            RtsEnable = false,
+            NewLine = "\n",
+            Encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+            WriteTimeout = (int)WriteTimeout.TotalMilliseconds,
+        };
     }
 
     /// <summary>"COM10" sorts after "COM9".</summary>

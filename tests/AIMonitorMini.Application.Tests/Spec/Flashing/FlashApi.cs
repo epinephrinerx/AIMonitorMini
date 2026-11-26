@@ -31,25 +31,50 @@ internal static class FlashApi
     public const string DownloadPrefix = "https://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/"; // SPEC K6
 
     // ---- F1 ----
-    public static IReadOnlyList<BoardPort> Classify(params (string Name, string DeviceId)[] entries) =>
-        BoardPortClassifier.Classify(entries.Select(e => new PnpPortEntry(e.Name, e.DeviceId)).ToList());
+    /// <summary>The classified list plus the selection result, usable as the plain port list.</summary>
+    public sealed class Sel(BoardPortSelectionResult r) : IReadOnlyList<BoardPort>
+    {
+        public BoardPort? Selected => r.SelectedPort;
+        public string? Warning => r.WarningMessage;
+        public int Count => r.Ports.Count;
+        public BoardPort this[int index] => r.Ports[index];
+        public IEnumerator<BoardPort> GetEnumerator() => r.Ports.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 
-    public static BoardPort? DefaultPort(IReadOnlyList<BoardPort> ports) => BoardPortClassifier.GetDefault(ports);
-    public static string? Message(IReadOnlyList<BoardPort> ports) => BoardPortClassifier.GetMessage(ports);
-    public static string Display(BoardPort p) => BoardPortClassifier.FormatDisplay(p);
+    public static IReadOnlyList<BoardPort> Classify(params (string Name, string DeviceId)[] entries) =>
+        new Sel(BoardPortClassifier.Classify(entries.Select(e => new PnpPortRecord(e.Name, e.DeviceId)).ToList()));
+
+    public static BoardPort? DefaultPort(IReadOnlyList<BoardPort> ports) => ((Sel)ports).Selected;
+    public static string? Message(IReadOnlyList<BoardPort> ports) => ((Sel)ports).Warning;
+    public static string Display(BoardPort p) => p.DisplayLabel;
 
     // ---- F2 ----
-    public static string Args(string port, string bin) => EsptoolArguments.Build(port, bin);
+    public static IReadOnlyList<string> Args(string port, string bin) => EsptoolArguments.Build(port, bin);
     public static bool Progress(string line, out int percent) => EsptoolProgress.TryParse(line, out percent);
 
     // ---- F3 ----
     public sealed class Harness
     {
+        private static readonly string ExistingEsptool = MakeEsptool();
+
+        private static string MakeEsptool()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "aimm-esptool-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, "esptool.exe");
+            File.WriteAllBytes(path, [0]); // never executed: the runner is a fake
+            return path;
+        }
+
         public Timeline T { get; } = new();
         public FakeFeed Feed { get; }
         public FakeRunner Runner { get; }
         public FakeVerifyPort Port { get; }
         public FakeSettings Settings { get; } = new();
+        public string EsptoolPath { get; set; } = ExistingEsptool;
+        public const string MissingEsptoolPath = @"C:\definitely
+ot\here\esptool.exe";
 
         public Harness()
         {
@@ -59,40 +84,50 @@ internal static class FlashApi
         }
 
         public async Task<(FlashResult Result, string Message)> FlashAsync(
-            string port = "COM7", string bin = @"C:\fw\aimonitor-cyd-v0.2.0.bin", string version = "v0.2.0")
+            string port = "COM7", string bin = @"C:wimonitor-cyd-v0.2.0.bin", string version = "v0.2.0",
+            CancellationToken ct = default)
         {
-            var flasher = new FirmwareFlasher(Feed, Runner, Port, Settings, T, T);
-            var outcome = await flasher.FlashAsync(port, bin, version, progress: null, CancellationToken.None);
+            var flasher = new FirmwareFlasher(Feed, Runner, Port, T, T, Settings);
+            var outcome = await flasher.FlashAsync(EsptoolPath, port, bin, version, null, null, ct);
             return (outcome.Result, outcome.Message);
         }
     }
 
     // ---- F4 ----
-    public static FirmwareCatalog Catalog(HttpClient http, string appVersion = "1.2.3") => new(http, appVersion);
+    public static FirmwareCatalog Catalog(HttpClient http) => new(http);
 
-    public static async Task<(OnlineFirmware? Firmware, string? Error)> Check(FirmwareCatalog c)
+    public static async Task<(OnlineFirmwareRelease? Firmware, string? Error)> Check(FirmwareCatalog c, string appVersion = "1.2.3")
     {
-        var r = await c.CheckOnlineAsync(CancellationToken.None);
-        return (r.Firmware, r.Error);
+        var r = await c.CheckOnlineAsync(appVersion, CancellationToken.None);
+        return (r.Release, r.ErrorMessage);
     }
 
-    public static int Compare(string a, string b) => FirmwareCatalog.CompareVersions(a, b);
-
-    public static (string Tag, string Path)? Bundled(string dir)
+    public static int Compare(string a, string b)
     {
-        var b = FirmwareCatalog.FindBundled(dir);
-        return b is null ? null : (b.Tag, b.Path);
+        Assert.True(FirmwareVersion.TryParseTag(a, out var va));
+        Assert.True(FirmwareVersion.TryParseTag(b, out var vb));
+        return va!.CompareTo(vb);
     }
 
-    public static OnlineFirmware Release(string tag, string asset, string url, string? digest, long size) =>
-        new(tag, asset, url, digest, size);
+    /// <summary>Bundled lookup: the catalog reads firmware from &lt;installDir&gt;irmware.</summary>
+    public static (string Tag, string Path)? Bundled(string installDir)
+    {
+        var b = FirmwareCatalog.GetBundledFirmware(installDir);
+        return b is null ? null : (b.Version.Tag, b.FilePath);
+    }
+
+    public static OnlineFirmwareRelease Release(string tag, string asset, string url, string? digest, long size)
+    {
+        Assert.True(FirmwareVersion.TryParseTag(tag, out var v));
+        return new OnlineFirmwareRelease(v!, asset, url, size, digest);
+    }
 
     // ---- F5 ----
-    public static async Task<(string? FilePath, string? Error)> Download(HttpClient http, string cacheDir, OnlineFirmware fw)
+    public static async Task<(string? FilePath, string? Error)> Download(HttpClient http, string cacheDir, OnlineFirmwareRelease fw)
     {
         var d = new FirmwareDownloader(http, cacheDir);
-        var r = await d.DownloadAsync(fw, CancellationToken.None);
-        return (r.FilePath, r.Error);
+        var r = await d.DownloadAsync(fw, "1.2.3", CancellationToken.None);
+        return (r.FilePath, r.ErrorMessage);
     }
 }
 

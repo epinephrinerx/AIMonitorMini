@@ -17,7 +17,7 @@ public sealed record FlashOutcome(FlashResult Result, string Message, string Log
 
 public sealed class FirmwareFlasher
 {
-    public static readonly TimeSpan SuspendTimeout = TimeSpan.FromSeconds(5);
+    public static readonly TimeSpan SuspendTimeout = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan VerifyTimeout = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan VerifyRetryInterval = TimeSpan.FromSeconds(1);
 
@@ -60,11 +60,31 @@ public sealed class FirmwareFlasher
         ISerialDisplayConnection? verifyConnection = null;
         try
         {
+            if (string.IsNullOrWhiteSpace(esptoolPath) || !File.Exists(esptoolPath))
+            {
+                return new FlashOutcome(
+                    FlashResult.Failed,
+                    "esptool.exe is missing. Reinstall AIMonitor Mini.",
+                    string.Empty);
+            }
+
             using var suspendCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            suspendCts.CancelAfter(SuspendTimeout);
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             try
             {
-                await _displayFeed.SuspendAsync(suspendCts.Token).ConfigureAwait(false);
+                var suspendTask = _displayFeed.SuspendAsync(suspendCts.Token);
+                var timeoutTask = _delay.DelayAsync(SuspendTimeout, timeoutCts.Token);
+                var completedTask = await Task.WhenAny(suspendTask, timeoutTask).ConfigureAwait(false);
+                if (completedTask != suspendTask)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    suspendCts.Cancel();
+                    return new FlashOutcome(FlashResult.Failed, "Could not pause the display feed.", string.Empty);
+                }
+
+                timeoutCts.Cancel();
+                await suspendTask.ConfigureAwait(false);
+                suspendCts.Cancel();
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -170,9 +190,18 @@ public sealed class FirmwareFlasher
         var deadline = _clock.UtcNow + VerifyTimeout;
         ISerialDisplayConnection? connection = null;
 
+        var nextPingAt = _clock.UtcNow;
         while (_clock.UtcNow < deadline)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            if (_clock.UtcNow < nextPingAt)
+            {
+                await _delay.DelayAsync(nextPingAt - _clock.UtcNow, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+
+            nextPingAt = _clock.UtcNow + VerifyRetryInterval;
 
             if (connection is null)
             {
@@ -190,10 +219,14 @@ public sealed class FirmwareFlasher
             try
             {
                 connection.WriteLine(DisplayFeed.PingLine);
-                var line = connection.ReadLine(VerifyRetryInterval);
-                if (string.Equals(line?.Trim(), DisplayFeed.ExpectedPong, StringComparison.Ordinal))
+                string? line;
+                while (_clock.UtcNow < nextPingAt &&
+                       (line = connection.ReadLine(nextPingAt - _clock.UtcNow)) is not null)
                 {
-                    return (true, connection);
+                    if (string.Equals(line.Trim(), DisplayFeed.ExpectedPong, StringComparison.Ordinal))
+                    {
+                        return (true, connection);
+                    }
                 }
             }
             catch
@@ -210,10 +243,6 @@ public sealed class FirmwareFlasher
                 connection = null;
             }
 
-            if (_clock.UtcNow < deadline)
-            {
-                await _delay.DelayAsync(VerifyRetryInterval, cancellationToken).ConfigureAwait(false);
-            }
         }
 
         return (false, connection);

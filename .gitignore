@@ -18,3 +18,4 @@ third_party/downloads/
 .claude/settings.local.json
 artifacts/handoff/*.log
 .worktrees/
+.sandbox/

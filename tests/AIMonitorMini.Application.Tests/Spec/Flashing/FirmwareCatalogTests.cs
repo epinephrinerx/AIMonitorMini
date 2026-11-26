@@ -15,11 +15,11 @@ public sealed class FirmwareCatalogTests : IDisposable
 
     private static string Url(string tag) => FlashApi.DownloadPrefix + tag + "/aimonitor-cyd-" + tag + ".bin";
 
-    private static string ReleaseJson(string tag, string assetName, bool prerelease = false, string? digestJson = null, long size = 1234) =>
+    private static string ReleaseJson(string tag, string assetName, bool prerelease = false, string? digestJson = null, long size = 1234, string? urlOverride = null) =>
         "{\"tag_name\":\"" + tag + "\",\"prerelease\":" + (prerelease ? "true" : "false") + ",\"draft\":false,\"assets\":["
         + "{\"name\":\"notes.txt\",\"size\":5,\"digest\":null,\"browser_download_url\":\"" + FlashApi.DownloadPrefix + tag + "/notes.txt\"},"
         + "{\"name\":\"" + assetName + "\",\"size\":" + size + ",\"digest\":" + (digestJson ?? "\"" + Digest + "\"")
-        + ",\"browser_download_url\":\"" + FlashApi.DownloadPrefix + tag + "/" + assetName + "\"}]}";
+        + ",\"browser_download_url\":\"" + (urlOverride ?? FlashApi.DownloadPrefix + tag + "/" + assetName) + "\"}]}";
 
     private static (FakeHandler Handler, HttpClient Http) Client(Func<HttpRequestMessage, HttpResponseMessage> f)
     {
@@ -34,7 +34,7 @@ public sealed class FirmwareCatalogTests : IDisposable
         var (fw, error) = await FlashApi.Check(FlashApi.Catalog(http));
         Assert.Null(error);
         Assert.NotNull(fw);
-        Assert.Equal("v0.3.0", fw!.Tag);
+        Assert.Equal("v0.3.0", fw!.Version.Tag);
         Assert.Equal("aimonitor-cyd-v0.3.0.bin", fw.AssetName);
         Assert.Equal(Url("v0.3.0"), fw.DownloadUrl);
         Assert.Equal(Digest, fw.Digest);
@@ -67,6 +67,19 @@ public sealed class FirmwareCatalogTests : IDisposable
         Assert.Contains(FlashApi.NoFirmwareFileText, error);
     }
 
+    [Theory]
+    [InlineData("https://evil.example/aimonitor-cyd-v0.3.0.bin")]
+    [InlineData("http://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/v0.3.0/aimonitor-cyd-v0.3.0.bin")]
+    [InlineData("https://github.com/other/AIMonitor-ESP32/releases/download/v0.3.0/aimonitor-cyd-v0.3.0.bin")]
+    [InlineData("https://github.com.evil.example/epinephrinerx/AIMonitor-ESP32/releases/download/v0.3.0/aimonitor-cyd-v0.3.0.bin")]
+    public async Task Download_url_outside_k6_prefix_is_no_firmware_file(string url) // SPEC K24.3 / K6
+    {
+        var (_, http) = Client(_ => FakeHandler.Json(ReleaseJson("v0.3.0", "aimonitor-cyd-v0.3.0.bin", urlOverride: url)));
+        var (fw, error) = await FlashApi.Check(FlashApi.Catalog(http));
+        Assert.Null(fw);
+        Assert.Contains(FlashApi.NoFirmwareFileText, error);
+    }
+
     [Fact]
     public async Task Release_without_assets_is_no_firmware_file() // SPEC F4
     {
@@ -77,12 +90,12 @@ public sealed class FirmwareCatalogTests : IDisposable
     }
 
     [Fact]
-    public async Task Prerelease_is_ignored() // SPEC F4: prerelease=true does not count
+    public async Task Prerelease_is_ignored() // SPEC F4 + K24.3: prerelease=true does not count
     {
         var (_, http) = Client(_ => FakeHandler.Json(ReleaseJson("v0.9.0", "aimonitor-cyd-v0.9.0.bin", prerelease: true)));
         var (fw, error) = await FlashApi.Check(FlashApi.Catalog(http));
         Assert.Null(fw);
-        Assert.False(string.IsNullOrWhiteSpace(error)); // exact text unspecified, see open questions
+        Assert.Contains(FlashApi.NoFirmwareFileText, error); // K24.3
     }
 
     [Theory]
@@ -141,7 +154,7 @@ public sealed class FirmwareCatalogTests : IDisposable
     public async Task Request_shape_k6() // SPEC F4 / K6
     {
         var (handler, http) = Client(_ => FakeHandler.Json(ReleaseJson("v0.3.0", "aimonitor-cyd-v0.3.0.bin")));
-        await FlashApi.Check(FlashApi.Catalog(http, "1.2.3"));
+        await FlashApi.Check(FlashApi.Catalog(http), "1.2.3");
 
         var req = Assert.Single(handler.Requests); // only one URL requested
         Assert.Equal(HttpMethod.Get, req.Method);
@@ -168,22 +181,24 @@ public sealed class FirmwareCatalogTests : IDisposable
     [Fact]
     public void Bundled_version_comes_from_file_name() // SPEC F4 bundled
     {
-        Directory.CreateDirectory(_dir);
-        File.WriteAllBytes(Path.Combine(_dir, "aimonitor-cyd-v0.2.0.bin"), [1, 2, 3]);
+        var fwDir = Path.Combine(_dir, "firmware"); // <install>irmwareimonitor-cyd-v<semver>.bin
+        Directory.CreateDirectory(fwDir);
+        File.WriteAllBytes(Path.Combine(fwDir, "aimonitor-cyd-v0.2.0.bin"), [1, 2, 3]);
         var b = FlashApi.Bundled(_dir);
         Assert.NotNull(b);
         Assert.Equal("v0.2.0", b!.Value.Tag);
-        Assert.Equal(Path.Combine(_dir, "aimonitor-cyd-v0.2.0.bin"), b.Value.Path);
+        Assert.Equal(Path.Combine(fwDir, "aimonitor-cyd-v0.2.0.bin"), b.Value.Path);
     }
 
     [Fact]
     public void Bundled_ignores_non_matching_files_and_missing_dir() // SPEC F4 regex ^aimonitor-cyd-v(\d+)\.(\d+)\.(\d+)\.bin$
     {
         Assert.Null(FlashApi.Bundled(_dir)); // directory does not exist
-        Directory.CreateDirectory(_dir);
-        File.WriteAllBytes(Path.Combine(_dir, "aimonitor-cyd-v0.2.bin"), [1]);
-        File.WriteAllBytes(Path.Combine(_dir, "other.bin"), [1]);
-        File.WriteAllBytes(Path.Combine(_dir, "aimonitor-cyd-v0.2.0.bin.part"), [1]);
+        var fwDir = Path.Combine(_dir, "firmware");
+        Directory.CreateDirectory(fwDir);
+        File.WriteAllBytes(Path.Combine(fwDir, "aimonitor-cyd-v0.2.bin"), [1]);
+        File.WriteAllBytes(Path.Combine(fwDir, "other.bin"), [1]);
+        File.WriteAllBytes(Path.Combine(fwDir, "aimonitor-cyd-v0.2.0.bin.part"), [1]);
         Assert.Null(FlashApi.Bundled(_dir));
     }
 }

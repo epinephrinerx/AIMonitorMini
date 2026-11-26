@@ -29,12 +29,14 @@ public sealed class FirmwareFlasherTests
     }
 
     [Fact]
-    public async Task Runner_receives_esptool_arguments_for_port_and_bin() // SPEC F2/F3
+    public async Task Runner_receives_esptool_path_port_and_bin() // SPEC F2/F3
     {
         var h = new FlashApi.Harness();
         await h.FlashAsync("COM7", @"C:\fw\x.bin");
-        Assert.Equal([FlashApi.Args("COM7", @"C:\fw\x.bin")], h.Runner.Arguments);
-        Assert.Equal("--chip esp32 --port COM7 --baud 460800 write-flash 0x0 \"C:\\fw\\x.bin\"", h.Runner.Arguments[0]);
+        var call = Assert.Single(h.Runner.Calls);
+        Assert.Equal(h.EsptoolPath, call.EsptoolPath);
+        Assert.Equal("COM7", call.Port);
+        Assert.Equal(@"C:\fw\x.bin", call.Bin);
     }
 
     [Fact]
@@ -165,16 +167,16 @@ public sealed class FirmwareFlasherTests
 
         Assert.Equal(FlashResult.Failed, result);
         Assert.Equal(FlashApi.SuspendFailedText, message);
-        Assert.Empty(h.Runner.Arguments);
+        Assert.Empty(h.Runner.Calls);
         Assert.Empty(h.Port.OpenAttempts);
         Assert.Equal(1, h.Feed.ResumeCalls); // K5.4 "รวมกรณี 1"
         AssertBalanced(h);
     }
 
-    [Theory]
+    [Theory(Timeout = 20000)] // guard: a flasher that waits in real time must fail, not hang the run
     [InlineData(SuspendMode.HangIgnoringToken)]
     [InlineData(SuspendMode.HangHonoringToken)]
-    public async Task Suspend_hang_times_out_after_5_seconds(SuspendMode mode) // SPEC K5.1
+    public async Task Suspend_hang_times_out_after_15_seconds(SuspendMode mode) // SPEC K5.1
     {
         var h = new FlashApi.Harness();
         h.Feed.Mode = mode;
@@ -182,18 +184,18 @@ public sealed class FirmwareFlasherTests
 
         Assert.Equal(FlashResult.Failed, result);
         Assert.Equal(FlashApi.SuspendFailedText, message);
-        Assert.Empty(h.Runner.Arguments);
-        Assert.Equal(TimeSpan.FromSeconds(5), h.T.UtcNow - h.T.Start); // exactly the 5 s budget, no more virtual time spent
+        Assert.Empty(h.Runner.Calls);
+        Assert.Equal(TimeSpan.FromSeconds(15), h.T.UtcNow - h.T.Start); // K22.6: 15 s budget, no more virtual time spent
         Assert.Equal(1, h.Feed.ResumeCalls);
     }
 
     // ---------- esptool outcomes (K14) ----------
 
     [Fact]
-    public async Task Missing_esptool() // SPEC K14
+    public async Task Runner_reports_missing_executable() // SPEC K14
     {
         var h = new FlashApi.Harness();
-        h.Runner.Script = _ => (EsptoolRunStatus.Missing, -1, "");
+        h.Runner.Script = (_, _) => new EsptoolRunResult(-1, "", ExecutableMissing: true);
         var (result, message) = await h.FlashAsync();
         Assert.Equal(FlashResult.Failed, result);
         Assert.Equal(FlashApi.MissingText, message);
@@ -206,7 +208,7 @@ public sealed class FirmwareFlasherTests
     public async Task Start_failure() // SPEC K14
     {
         var h = new FlashApi.Harness();
-        h.Runner.Script = _ => (EsptoolRunStatus.StartFailed, -1, "");
+        h.Runner.Script = (_, _) => new EsptoolRunResult(-1, "", StartFailed: true);
         var (result, message) = await h.FlashAsync();
         Assert.Equal(FlashResult.Failed, result);
         Assert.Equal(FlashApi.StartFailedText, message);
@@ -218,7 +220,7 @@ public sealed class FirmwareFlasherTests
     public async Task Timeout_180s() // SPEC K14 (the 180 s kill itself is the runner's job, see report)
     {
         var h = new FlashApi.Harness();
-        h.Runner.Script = _ => (EsptoolRunStatus.TimedOut, -1, "partial log");
+        h.Runner.Script = (_, _) => new EsptoolRunResult(-1, "partial log", TimedOut: true);
         var (result, message) = await h.FlashAsync();
         Assert.Equal(FlashResult.TimedOut, result);
         Assert.Equal(FlashApi.TimedOutText, message);
@@ -237,7 +239,7 @@ public sealed class FirmwareFlasherTests
     public async Task Port_busy_substrings_case_insensitive(string log) // SPEC K14
     {
         var h = new FlashApi.Harness();
-        h.Runner.Script = _ => (EsptoolRunStatus.Completed, 2, log);
+        h.Runner.Script = (_, _) => new EsptoolRunResult(2, log);
         var (result, message) = await h.FlashAsync();
         Assert.Equal(FlashResult.PortBusy, result);
         Assert.Equal(FlashApi.PortBusyText, message);
@@ -253,7 +255,7 @@ public sealed class FirmwareFlasherTests
     public async Task Nonzero_exit_other_reason_is_failed_with_code(int code) // SPEC K14
     {
         var h = new FlashApi.Harness();
-        h.Runner.Script = _ => (EsptoolRunStatus.Completed, code, "A fatal error occurred: Failed to connect to ESP32");
+        h.Runner.Script = (_, _) => new EsptoolRunResult(code, "A fatal error occurred: Failed to connect to ESP32");
         var (result, message) = await h.FlashAsync();
         Assert.Equal(FlashResult.Failed, result);
         Assert.Equal($"esptool exited with code {code}.", message);
@@ -266,7 +268,7 @@ public sealed class FirmwareFlasherTests
     public async Task Exit_zero_with_permission_text_is_not_port_busy() // SPEC K14: PortBusy only for exit != 0
     {
         var h = new FlashApi.Harness();
-        h.Runner.Script = _ => (EsptoolRunStatus.Completed, 0, "warning: PermissionError ignored");
+        h.Runner.Script = (_, _) => new EsptoolRunResult(0, "warning: PermissionError ignored");
         var (result, _) = await h.FlashAsync();
         Assert.Equal(FlashResult.Succeeded, result);
     }
@@ -278,5 +280,50 @@ public sealed class FirmwareFlasherTests
         await h.FlashAsync();
         Assert.True(h.T.IndexOf("suspend") < h.T.IndexOf("esptool"));
         Assert.True(h.T.IndexOf("esptool-done") < h.T.IndexOf("resume"));
+    }
+
+    [Fact]
+    public async Task Esptool_file_missing_is_checked_before_suspend() // SPEC K24.6 / K14
+    {
+        var h = new FlashApi.Harness { EsptoolPath = FlashApi.Harness.MissingEsptoolPath };
+        var (result, message) = await h.FlashAsync();
+        Assert.Equal(FlashResult.Failed, result);
+        Assert.Equal(FlashApi.MissingText, message);
+        Assert.Equal(0, h.Feed.SuspendCalls); // no SuspendAsync / Resume at all
+        Assert.Equal(0, h.Feed.ResumeCalls);
+        Assert.Empty(h.Runner.Calls);
+        Assert.Empty(h.Port.OpenAttempts);
+    }
+
+    [Fact]
+    public async Task Cancel_during_esptool_resumes_and_throws() // SPEC K24.8
+    {
+        var h = new FlashApi.Harness();
+        using var cts = new CancellationTokenSource();
+        h.Runner.Script = (_, _) =>
+        {
+            cts.Cancel();
+            throw new OperationCanceledException(cts.Token);
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => h.FlashAsync(ct: cts.Token));
+        Assert.Equal(1, h.Feed.SuspendCalls);
+        Assert.Equal(1, h.Feed.ResumeCalls);
+        Assert.Empty(h.Settings.Saved);
+    }
+
+    [Fact]
+    public async Task Cancel_during_verify_resumes_and_throws() // SPEC K24.8
+    {
+        var h = new FlashApi.Harness();
+        using var cts = new CancellationTokenSource();
+        h.Port.OpenFailures = int.MaxValue;
+        h.Runner.Script = (_, _) =>
+        {
+            cts.Cancel();
+            return new EsptoolRunResult(0, "ok");
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => h.FlashAsync(ct: cts.Token));
+        Assert.Equal(1, h.Feed.SuspendCalls);
+        Assert.Equal(1, h.Feed.ResumeCalls);
     }
 }

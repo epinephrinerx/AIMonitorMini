@@ -4,19 +4,29 @@ namespace AIMonitorMini.Application.Tests.Spec.Flashing;
 public sealed class EsptoolTests
 {
     [Fact]
-    public void Arguments_exact_order() // SPEC F2
+    public void Arguments_exact_order() // SPEC F2 (argument list; ProcessStartInfo.ArgumentList does the quoting)
     {
         Assert.Equal(
-            "--chip esp32 --port COM7 --baud 460800 write-flash 0x0 \"C:\\fw\\aimonitor-cyd-v0.2.0.bin\"",
+            ["--chip", "esp32", "--port", "COM7", "--baud", "460800", "write-flash", "0x0", @"C:\fw\aimonitor-cyd-v0.2.0.bin"],
             FlashApi.Args("COM7", @"C:\fw\aimonitor-cyd-v0.2.0.bin"));
     }
 
     [Fact]
-    public void Arguments_quote_path_with_spaces() // SPEC F2: bin path in double quotes
+    public void Arguments_keep_path_with_spaces_as_one_element() // SPEC F2: bin path is a single argument
     {
-        Assert.Equal(
-            "--chip esp32 --port COM12 --baud 460800 write-flash 0x0 \"C:\\Users\\A B\\AppData\\Local\\AIMonitorMini\\firmware\\aimonitor-cyd-v0.3.0.bin\"",
-            FlashApi.Args("COM12", @"C:\Users\A B\AppData\Local\AIMonitorMini\firmware\aimonitor-cyd-v0.3.0.bin"));
+        var args = FlashApi.Args("COM12", @"C:\Users\A B\fw.bin");
+        Assert.Equal(9, args.Count);
+        Assert.Equal(@"C:\Users\A B\fw.bin", args[8]);
+        Assert.Equal("COM12", args[3]);
+    }
+
+    [Theory]
+    [InlineData("Writing... (101%)", 100)] // K24.7: >100 => 100
+    [InlineData("Writing... (999 %)", 100)]
+    public void Progress_over_100_is_clamped(string line, int expected)
+    {
+        Assert.True(FlashApi.Progress(line, out var pct));
+        Assert.Equal(expected, pct);
     }
 
     [Theory]

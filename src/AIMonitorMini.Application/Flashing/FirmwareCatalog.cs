@@ -70,6 +70,8 @@ public sealed record FirmwareCatalogResult(
 
 public sealed partial class FirmwareCatalog
 {
+    private const string ReleaseDownloadPrefix =
+        "https://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/";
     public const string LatestReleaseUrl =
         "https://api.github.com/repos/epinephrinerx/AIMonitor-ESP32/releases/latest";
 
@@ -195,7 +197,8 @@ public sealed partial class FirmwareCatalog
                 var downloadUrl = asset.TryGetProperty("browser_download_url", out var urlProp)
                     ? urlProp.GetString()
                     : null;
-                if (string.IsNullOrWhiteSpace(downloadUrl))
+                if (string.IsNullOrWhiteSpace(downloadUrl) ||
+                    !downloadUrl.StartsWith(ReleaseDownloadPrefix, StringComparison.Ordinal))
                 {
                     continue;
                 }
