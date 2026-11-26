@@ -174,12 +174,7 @@ public sealed class LegacyMonitorProcesses : ILegacyMonitorProcesses
 
             return process;
         }
-        catch (ArgumentException)
-        {
-            process?.Dispose();
-            return null;
-        }
-        catch (InvalidOperationException)
+        catch (Exception)
         {
             process?.Dispose();
             return null;

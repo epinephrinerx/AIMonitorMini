@@ -33,16 +33,36 @@ public sealed class PortAvailabilityScanner(
     private readonly ISerialDisplayPort _port = port ?? throw new ArgumentNullException(nameof(port));
     private readonly Func<string?> _miniActivePort = miniActivePort ?? throw new ArgumentNullException(nameof(miniActivePort));
 
+    public bool LastListingFailed { get; private set; }
+
     public IReadOnlyList<PortScanEntry> Scan()
     {
         IReadOnlyList<BoardPort> ports;
         try
         {
             ports = _finder.FindPorts();
+            LastListingFailed = false;
         }
         catch (Exception)
         {
+            LastListingFailed = true;
             return [];
+        }
+
+        var entries = new List<PortScanEntry>(ports.Count);
+        foreach (var boardPort in ports)
+        {
+            entries.Add(new PortScanEntry(boardPort, Check(boardPort.PortName)));
+        }
+
+        return entries;
+    }
+
+    public PortAvailability Check(string portName)
+    {
+        if (string.IsNullOrWhiteSpace(portName))
+        {
+            return PortAvailability.Unavailable;
         }
 
         string? activePort = null;
@@ -55,20 +75,13 @@ public sealed class PortAvailabilityScanner(
             // Ignore active-port lookup errors and fall back to probing.
         }
 
-        var entries = new List<PortScanEntry>(ports.Count);
-        foreach (var boardPort in ports)
+        if (!string.IsNullOrWhiteSpace(activePort)
+            && string.Equals(portName, activePort, StringComparison.OrdinalIgnoreCase))
         {
-            if (!string.IsNullOrWhiteSpace(activePort)
-                && string.Equals(boardPort.PortName, activePort, StringComparison.OrdinalIgnoreCase))
-            {
-                entries.Add(new PortScanEntry(boardPort, PortAvailability.UsedByMini));
-                continue;
-            }
-
-            entries.Add(new PortScanEntry(boardPort, ProbeAvailability(boardPort.PortName)));
+            return PortAvailability.UsedByMini;
         }
 
-        return entries;
+        return ProbeAvailability(portName);
     }
 
     public static BoardPort? PickBoard(IReadOnlyList<PortScanEntry> entries)
