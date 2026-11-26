@@ -1,4 +1,4 @@
-// Ported from AIMonitor 2.0 tests/AIMonitorMini.Domain.Tests/MeterTests.cs
+// Ported from AIMonitor 2.0 tests/AIMonitor.Domain.Tests/MeterTests.cs
 using AIMonitorMini.Domain;
 
 namespace AIMonitorMini.Domain.Tests;
