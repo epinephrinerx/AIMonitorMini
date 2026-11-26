@@ -237,7 +237,7 @@ public sealed class FirmwareFlasher
                         }
                     }
                 }
-                catch
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
                 {
                     try
                     {
@@ -275,6 +275,7 @@ public sealed class FirmwareFlasher
             // Best-effort cleanup when verification times out.
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         return (false, null);
     }
 
