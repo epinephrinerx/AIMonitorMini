@@ -1,0 +1,298 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Text;
+using AIMonitorMini.Application.Login;
+using AIMonitorMini.Application.Providers;
+using AIMonitorMini.Application.Time;
+using AIMonitorMini.Domain;
+using AIMonitorMini.Infrastructure.Providers.Agy;
+using AIMonitorMini.Infrastructure.Providers.Claude;
+using AIMonitorMini.Infrastructure.Providers.OpenAi;
+
+namespace AIMonitorMini.Infrastructure.Tests.Spec.P2;
+
+/// <summary>SPEC_MINI V1, V2, V3, V4, V7 + K2 + K16 (launcher) and structural checks.</summary>
+public sealed class ProvidersSpecTests : IDisposable
+{
+    // SPEC K2 (exact text).
+    private const string CodexHint =
+        "Sign in to Codex with your ChatGPT account (run \"codex login\"). AIMonitor Mini only reads that login.";
+
+    private readonly string _home = Path.Combine(Path.GetTempPath(), "aimm-p2i-" + Guid.NewGuid().ToString("N"));
+
+    public ProvidersSpecTests() => Directory.CreateDirectory(_home);
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_home, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private static string B64(string json) =>
+        Convert.ToBase64String(Encoding.UTF8.GetBytes(json)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private static string Jwt(string payloadJson) => $"{B64("{\"alg\":\"none\"}")}.{B64(payloadJson)}.sig";
+
+    private void WriteExpiredCodexLogin()
+    {
+        var exp = P2Adapter.Now.AddDays(-30).ToUnixTimeSeconds();
+        var access = Jwt($"{{\"exp\":{exp}}}");
+        var idToken = Jwt("{\"email\":\"user@example.com\"}");
+        File.WriteAllText(
+            Path.Combine(_home, "auth.json"),
+            $"{{\"tokens\":{{\"access_token\":\"{access}\",\"id_token\":\"{idToken}\",\"account_id\":\"acct-FAKE\"}}}}");
+    }
+
+    private static string FirstNonEmptyReason(ProviderSnapshot s) =>
+        !string.IsNullOrEmpty(s.Error) ? s.Error
+        : !string.IsNullOrEmpty(s.Detection?.Hint) ? s.Detection!.Hint
+        : s.SetupHint; // SPEC K1 order (2)(3)(4)
+
+    private static IEnumerable<string> AllTexts(ProviderSnapshot s)
+    {
+        yield return s.Error ?? string.Empty;
+        yield return s.SetupHint;
+        yield return s.ValueNote;
+        yield return s.Detection?.Hint ?? string.Empty;
+        yield return s.Detection?.SourceLabel ?? string.Empty;
+        foreach (var m in s.Meters)
+        {
+            yield return m.Detail;
+            yield return m.Title;
+            yield return m.Subtitle;
+        }
+    }
+
+    private static void AssertCodexTextClean(ProviderSnapshot s)
+    {
+        foreach (var t in AllTexts(s))
+        {
+            // SPEC K2
+            Assert.DoesNotContain("API key", t, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Admin", t, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("sk-", t, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    // ---------------- V2 / K2 ----------------
+
+    [Fact]
+    public async Task Codex_not_logged_in_is_Not_connected_with_the_K2_hint()
+    {
+        var client = P2Adapter.CreateCodexClient(_home, P2Adapter.Now);
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        Assert.Equal("openai", s.ProviderId); // SPEC V4
+        Assert.False(s.Ok);
+        Assert.Empty(s.Meters);
+        // SPEC V2: "snapshot Not connected": no error, Detection (if any) is NotConnected.
+        Assert.Null(s.Error);
+        Assert.True(s.Detection is null || s.Detection.State == DetectionState.NotConnected);
+        // SPEC K2: the hint the user sees (K1 order) is exactly the Mini constant.
+        Assert.Equal(CodexHint, FirstNonEmptyReason(s));
+        Assert.Equal(CodexHint, s.SetupHint);
+        if (s.Detection is { Hint.Length: > 0 })
+        {
+            Assert.Equal(CodexHint, s.Detection.Hint);
+        }
+
+        AssertCodexTextClean(s);
+    }
+
+    [Fact]
+    public async Task Codex_expired_login_texts_use_K2_hint_and_avoid_forbidden_words()
+    {
+        WriteExpiredCodexLogin();
+        var client = P2Adapter.CreateCodexClient(_home, P2Adapter.Now);
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        Assert.Equal("openai", s.ProviderId);
+        Assert.Equal(DetectionState.Expired, s.Detection?.State); // SPEC D3 status Expired is fed by Detection
+        Assert.Equal(CodexHint, s.SetupHint); // SPEC K2: "ทุก snapshot"
+        if (s.Detection is { Hint.Length: > 0 })
+        {
+            Assert.Equal(CodexHint, s.Detection.Hint); // SPEC K2: "ทุก Detection.Hint"
+        }
+
+        AssertCodexTextClean(s);
+    }
+
+    // ---------------- V1 / V4 ----------------
+
+    private sealed class MissingClaudeReader : IClaudeCredentialReader
+    {
+        public Task<ClaudeCredentialReadResult> ReadAsync(string path, IClock clock, CancellationToken cancellationToken) =>
+            Task.FromResult(ClaudeCredentialReadResult.Missing(path));
+    }
+
+    [Fact]
+    public async Task Claude_without_credentials_reports_claude_id_not_configured_and_makes_no_network_call()
+    {
+        var client = P2Adapter.CreateClaudeClient(new MissingClaudeReader());
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        Assert.Equal("claude", s.ProviderId); // SPEC V4 (the HttpClient throws if used)
+        Assert.False(s.Ok);
+    }
+
+    // ---------------- V3 / V4 ----------------
+
+    private sealed class FailingAgyRunner(AgyUsageException ex) : IAgyUsageRunner
+    {
+        public Task<string> ReadUsageAsync(CancellationToken cancellationToken) => Task.FromException<string>(ex);
+    }
+
+    [Fact]
+    public async Task Agy_snapshot_uses_agy_id_and_unchanged_not_installed_behaviour()
+    {
+        var client = P2Adapter.CreateAgyClient(
+            new FailingAgyRunner(new AgyUsageException("x", AgyErrorKind.NotInstalled)));
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        // SPEC V3 (behaviour unchanged vs 2.0 AgyQuotaClient) + V4.
+        Assert.Equal("agy", s.ProviderId);
+        Assert.Equal(DetectionState.NotConnected, s.Detection?.State);
+        Assert.Equal("AGY CLI was not found. Add agy.exe to PATH and restart AIMonitor.", s.Error);
+    }
+
+    // ---------------- V7 / K16 launcher ----------------
+
+    [Fact]
+    public void Launcher_starts_cmd_exe_via_shell_execute_with_the_K16_argument_string()
+    {
+        var exe = Path.Combine(_home, "claude.exe");
+        File.WriteAllBytes(exe, []);
+        ProcessStartInfo? seen = null;
+        var launcher = P2Adapter.CreateLauncher(i => seen = i);
+        var command = new LoginCommand(exe, ["auth", "login"]);
+
+        Assert.True(launcher.TryLaunch(command));
+
+        Assert.NotNull(seen);
+        Assert.Equal("cmd.exe", Path.GetFileName(seen!.FileName), ignoreCase: true); // SPEC V7
+        Assert.True(seen.UseShellExecute); // SPEC V7
+        Assert.Equal(LoginCommandLine.Build(command), seen.Arguments); // SPEC K16
+        Assert.False(seen.RedirectStandardInput); // SPEC V7: no input into the process
+    }
+
+    [Theory]
+    [InlineData("relative.exe")]
+    [InlineData(@"C:\definitely\not\here\claude.exe")]
+    public void Launcher_returns_false_without_starting_for_unusable_paths(string path)
+    {
+        var started = false;
+        var launcher = P2Adapter.CreateLauncher(_ => started = true);
+
+        Assert.False(launcher.TryLaunch(new LoginCommand(path, ["auth", "login"]))); // SPEC K16
+        Assert.False(started);
+    }
+
+    [Fact]
+    public void Launcher_returns_false_and_does_not_throw_when_start_fails()
+    {
+        var exe = Path.Combine(_home, "codex.exe");
+        File.WriteAllBytes(exe, []);
+        var launcher = P2Adapter.CreateLauncher(_ => throw new InvalidOperationException("no console"));
+
+        Assert.False(launcher.TryLaunch(new LoginCommand(exe, ["login"]))); // SPEC K16: start fails -> false
+    }
+
+    // ---------------- structural (V1, V2) ----------------
+
+    private static Assembly Infra => typeof(ClaudeCredentialReadResult).Assembly;
+
+    private static IEnumerable<Type> TypesIn(string ns) =>
+        Infra.GetTypes().Where(t => t.Namespace == ns || (t.Namespace?.StartsWith(ns + ".", StringComparison.Ordinal) ?? false));
+
+    private static IEnumerable<string> Members(Type t)
+    {
+        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
+            | BindingFlags.DeclaredOnly;
+        yield return t.Name;
+        foreach (var f in t.GetFields(all))
+        {
+            yield return f.Name;
+            yield return f.FieldType.Name;
+        }
+
+        foreach (var c in t.GetConstructors(all))
+        {
+            foreach (var p in c.GetParameters())
+            {
+                yield return p.Name ?? string.Empty;
+                yield return p.ParameterType.Name;
+            }
+        }
+    }
+
+    [Fact]
+    public void Claude_namespace_has_no_transcript_or_admin_types()
+    {
+        var types = TypesIn("AIMonitorMini.Infrastructure.Providers.Claude").ToList();
+        Assert.NotEmpty(types);
+        Assert.Null(Infra.GetType("AIMonitorMini.Infrastructure.Providers.Claude.ClaudeTranscriptStore"));
+        Assert.Null(Infra.GetType("AIMonitorMini.Infrastructure.Providers.Claude.ClaudeTranscriptPathResolver"));
+        Assert.Null(Infra.GetType("AIMonitorMini.Infrastructure.Providers.Claude.AnthropicAdminUsageClient"));
+
+        foreach (var t in types)
+        {
+            Assert.DoesNotContain("Transcript", t.Name, StringComparison.OrdinalIgnoreCase); // SPEC V1
+            Assert.DoesNotContain("Admin", t.Name, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public void Claude_types_do_not_reference_transcripts_history_or_admin_in_fields_or_constructors()
+    {
+        foreach (var t in TypesIn("AIMonitorMini.Infrastructure.Providers.Claude"))
+        {
+            foreach (var m in Members(t))
+            {
+                // SPEC V1: ctor arg / field of transcript, history and admin key removed.
+                Assert.DoesNotContain("transcript", m, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("admin", m, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("history", m, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+    }
+
+    [Fact]
+    public void OpenAi_namespace_has_no_admin_api_key_or_budget_types()
+    {
+        var types = TypesIn("AIMonitorMini.Infrastructure.Providers.OpenAi").ToList();
+        Assert.NotEmpty(types);
+        foreach (var t in types)
+        {
+            // SPEC V2: Admin API, API key and monthly budget removed.
+            Assert.DoesNotContain("Admin", t.Name, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("ApiKey", t.Name, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Budget", t.Name, StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.Null(Infra.GetType("AIMonitorMini.Infrastructure.Providers.OpenAi.OpenAiApiKeyCandidate"));
+    }
+
+    [Fact]
+    public void OpenAi_live_client_has_no_http_admin_key_or_budget_constructor_parameters_or_fields()
+    {
+        foreach (var t in TypesIn("AIMonitorMini.Infrastructure.Providers.OpenAi"))
+        {
+            foreach (var m in Members(t))
+            {
+                Assert.DoesNotContain("admin", m, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("budget", m, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("apikey", m, StringComparison.OrdinalIgnoreCase);
+                Assert.NotEqual(nameof(HttpClient), m); // SPEC V2: "ตัด ... HTTP ออก"
+            }
+        }
+    }
+}

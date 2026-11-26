@@ -1,0 +1,244 @@
+using AIMonitorMini.Application.Providers;
+using AIMonitorMini.Domain;
+
+namespace AIMonitorMini.Application.Tests.Spec.P2;
+
+/// <summary>
+/// SPEC_MINI V5 + K9 + K11 + K25 (+ V4 ids). Client order given to the use case is claude, openai, agy.
+/// Open question Q1: the spec does not say how the use case learns which provider id a throwing/hanging client
+/// belongs to (IProviderQuotaClient has no id); these tests assume it is the position claude, openai, agy.
+/// </summary>
+public sealed class RefreshAllUseCaseSpecTests
+{
+    private static readonly TimeSpan ShortTimeout = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(10);
+
+    private static readonly DateTimeOffset Now = new(2026, 11, 26, 8, 0, 0, TimeSpan.Zero);
+
+    private static RefreshAllUseCase Create(
+        P2FakeClient claude, P2FakeClient openai, P2FakeClient agy, TimeSpan? timeout = null) =>
+        new([claude, openai, agy], new P2FakeClock(Now), timeout ?? ShortTimeout);
+
+    private static async Task<IReadOnlyDictionary<string, ProviderSnapshot>> Run(RefreshAllUseCase useCase)
+    {
+        using var cts = new CancellationTokenSource(Guard);
+        return await useCase.RefreshAsync(ProviderSnapshotRequest.Default, cts.Token);
+    }
+
+    [Fact]
+    public async Task All_ok_returns_three_snapshots_keyed_by_provider_id()
+    {
+        var useCase = Create(P2FakeClient.Ok("claude", 11), P2FakeClient.Ok("openai", 22), P2FakeClient.Ok("agy", 33));
+
+        var result = await Run(useCase);
+
+        // SPEC V4 + V5: ids are claude / openai / agy; result is a dictionary keyed by provider id.
+        Assert.Equal(["agy", "claude", "openai"], result.Keys.OrderBy(k => k, StringComparer.Ordinal));
+        Assert.Equal(11, result["claude"].Meters[0].Percent);
+        Assert.Equal(22, result["openai"].Meters[0].Percent);
+        Assert.Equal(33, result["agy"].Meters[0].Percent);
+    }
+
+    [Fact]
+    public async Task All_three_clients_are_called_concurrently()
+    {
+        // SPEC V5: "เรียก 3 client พร้อมกัน" - every client must have started before any may finish.
+        var gate = new TaskCompletionSource<ProviderSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        P2FakeClient Make(string id) => new(async (_, _) =>
+        {
+            await gate.Task;
+            return P2FakeClient.OkSnapshot(id);
+        });
+        var claude = Make("claude");
+        var openai = Make("openai");
+        var agy = Make("agy");
+        var useCase = Create(claude, openai, agy, TimeSpan.FromSeconds(30));
+
+        var run = Run(useCase);
+        await Task.WhenAll(claude.Started.Task, openai.Started.Task, agy.Started.Task).WaitAsync(Guard);
+        Assert.False(run.IsCompleted);
+
+        gate.SetResult(P2FakeClient.OkSnapshot("x"));
+        var result = await run;
+        Assert.Equal(3, result.Count);
+        Assert.Equal(1, claude.Calls);
+        Assert.Equal(1, openai.Calls);
+        Assert.Equal(1, agy.Calls);
+    }
+
+    [Fact]
+    public async Task Client_that_throws_gets_error_snapshot_and_others_are_unaffected()
+    {
+        var claude = P2FakeClient.Ok("claude", 11);
+        var openai = P2FakeClient.Throws(new InvalidOperationException("boom secret-token-123"));
+        var agy = P2FakeClient.Ok("agy", 33);
+
+        var result = await Run(Create(claude, openai, agy));
+
+        // SPEC V5 / K1(2): thrown -> Error = "Refresh failed" on that provider only.
+        Assert.Equal(3, result.Count);
+        var failed = result["openai"];
+        Assert.Equal("openai", failed.ProviderId);
+        Assert.Equal("Refresh failed", failed.Error);
+        Assert.False(failed.Ok);
+        // SPEC G6 (no secrets leaked): the exception message is not echoed.
+        Assert.DoesNotContain("secret-token-123", failed.Error);
+        Assert.Equal(11, result["claude"].Meters[0].Percent);
+        Assert.Equal(33, result["agy"].Meters[0].Percent);
+        Assert.True(result["claude"].Ok);
+        Assert.True(result["agy"].Ok);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Failure_of_any_single_position_maps_to_that_provider_id(int failingIndex)
+    {
+        string[] ids = ["claude", "openai", "agy"];
+        var clients = ids.Select((id, i) => i == failingIndex
+            ? P2FakeClient.Throws(new IOException("x"))
+            : P2FakeClient.Ok(id)).ToArray();
+
+        var result = await Run(Create(clients[0], clients[1], clients[2]));
+
+        // SPEC V5 + V4: the error snapshot is stored under the failing provider's own id.
+        Assert.Equal("Refresh failed", result[ids[failingIndex]].Error);
+        Assert.Equal(ids[failingIndex], result[ids[failingIndex]].ProviderId);
+        foreach (var id in ids.Where((_, i) => i != failingIndex))
+        {
+            Assert.True(result[id].Ok);
+        }
+    }
+
+    [Fact]
+    public async Task Client_that_hangs_past_timeout_gets_Timed_out_and_its_token_is_cancelled()
+    {
+        var claude = P2FakeClient.Ok("claude", 11);
+        var openai = P2FakeClient.HangsUntilCancelled();
+        var agy = P2FakeClient.Ok("agy", 33);
+
+        var result = await Run(Create(claude, openai, agy));
+
+        // SPEC K11: timeout cancels that client's token and records "Timed out" (not "Refresh failed", even though a
+        // cooperative client reacts to the cancel by throwing OperationCanceledException).
+        Assert.Equal("Timed out", result["openai"].Error);
+        Assert.Equal("openai", result["openai"].ProviderId);
+        Assert.True(openai.ReceivedToken.IsCancellationRequested);
+        Assert.True(result["claude"].Ok);
+        Assert.True(result["agy"].Ok);
+        Assert.False(claude.ReceivedToken.IsCancellationRequested);
+        Assert.False(agy.ReceivedToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task Uncooperative_client_is_not_awaited_and_its_late_result_is_discarded()
+    {
+        var gate = new TaskCompletionSource<ProviderSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var agy = P2FakeClient.Gated(gate);
+
+        var result = await Run(Create(P2FakeClient.Ok("claude"), P2FakeClient.Ok("openai"), agy));
+
+        // SPEC K11: "ไม่รอ client ต่อ (ผลที่มาช้าทิ้ง)" - RefreshAsync returned although the client never finished.
+        Assert.False(gate.Task.IsCompleted);
+        Assert.Equal("Timed out", result["agy"].Error);
+        Assert.True(agy.ReceivedToken.IsCancellationRequested);
+
+        gate.SetResult(P2FakeClient.OkSnapshot("agy", 99));
+        await Task.Delay(100);
+
+        Assert.Equal("Timed out", result["agy"].Error);
+        Assert.Empty(result["agy"].Meters);
+        Assert.True(result["claude"].Ok);
+        Assert.True(result["openai"].Ok);
+    }
+
+    [Fact]
+    public async Task Timeout_is_per_client_so_a_slow_client_inside_its_budget_is_kept()
+    {
+        // SPEC V5/K11: each client has its own budget.
+        var slow = new P2FakeClient(async (_, token) =>
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(100), token);
+            return P2FakeClient.OkSnapshot("agy", 44);
+        });
+
+        var result = await Run(Create(P2FakeClient.Ok("claude"), P2FakeClient.Ok("openai"), slow, TimeSpan.FromSeconds(5)));
+
+        Assert.True(result["agy"].Ok);
+        Assert.Equal(44, result["agy"].Meters[0].Percent);
+    }
+
+    [Fact]
+    public async Task Caller_cancellation_throws_OperationCanceled_with_no_partial_result()
+    {
+        var claude = P2FakeClient.Ok("claude");
+        var openai = P2FakeClient.HangsUntilCancelled();
+        var agy = P2FakeClient.HangsUntilCancelled();
+        var useCase = Create(claude, openai, agy, TimeSpan.FromSeconds(30));
+        using var cts = new CancellationTokenSource();
+
+        var run = useCase.RefreshAsync(ProviderSnapshotRequest.Default, cts.Token);
+        await Task.WhenAll(openai.Started.Task, agy.Started.Task).WaitAsync(Guard);
+        await cts.CancelAsync();
+
+        // SPEC K11: caller cancel -> OperationCanceledException (not a dictionary, not "Refresh failed").
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Guard));
+        Assert.True(openai.ReceivedToken.IsCancellationRequested);
+        Assert.True(agy.ReceivedToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task Caller_cancellation_with_an_uncooperative_client_still_throws_OperationCanceled()
+    {
+        var gate = new TaskCompletionSource<ProviderSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stuck = P2FakeClient.Gated(gate);
+        var useCase = Create(P2FakeClient.Ok("claude"), P2FakeClient.Ok("openai"), stuck, TimeSpan.FromSeconds(30));
+        using var cts = new CancellationTokenSource();
+
+        var run = useCase.RefreshAsync(ProviderSnapshotRequest.Default, cts.Token);
+        await stuck.Started.Task.WaitAsync(Guard);
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Guard));
+    }
+
+    [Fact]
+    public async Task Already_cancelled_token_throws_OperationCanceled()
+    {
+        var useCase = Create(P2FakeClient.Ok("claude"), P2FakeClient.Ok("openai"), P2FakeClient.Ok("agy"));
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => useCase.RefreshAsync(ProviderSnapshotRequest.Default, cts.Token));
+    }
+
+    [Fact]
+    public async Task One_throw_and_one_timeout_are_reported_independently_of_the_success()
+    {
+        var gate = new TaskCompletionSource<ProviderSnapshot>();
+        var result = await Run(Create(
+            P2FakeClient.Throws(new InvalidOperationException()),
+            P2FakeClient.Gated(gate),
+            P2FakeClient.Ok("agy", 5)));
+
+        Assert.Equal("Refresh failed", result["claude"].Error);
+        Assert.Equal("Timed out", result["openai"].Error);
+        Assert.True(result["agy"].Ok);
+    }
+
+    [Fact]
+    public async Task Each_call_runs_a_fresh_round_against_all_clients()
+    {
+        // SPEC K9: one round per RefreshAsync; no state leaks between rounds.
+        var claude = P2FakeClient.Ok("claude");
+        var useCase = Create(claude, P2FakeClient.Ok("openai"), P2FakeClient.Ok("agy"));
+
+        await Run(useCase);
+        var second = await Run(useCase);
+
+        Assert.Equal(2, claude.Calls);
+        Assert.Equal(3, second.Count);
+    }
+}
