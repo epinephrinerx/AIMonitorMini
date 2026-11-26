@@ -328,3 +328,10 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
 - **K19 กติกาย่อย** (Q7–Q10): control char แต่ละตัวแทนด้วยช่องว่างหนึ่งตัว ไม่ยุบรวม (`"a\r\nb"` → `"a  b"`) ·
   `Kind == "session"` เทียบแบบ ordinal ตรงตัวตาม 2.0 ส่วน Subtitle ไม่สนตัวพิมพ์ · heartbeat 30 s (ไม่เกิน 60 s ตาม requirement) ·
   `DisplayPort` trim ก่อน แล้วต้องตรงทั้งสตริงด้วย `^COM[1-9][0-9]{0,2}\z` (ไม่สนตัวพิมพ์)
+
+- **K20 ปรับ K18 ให้ตรงพฤติกรรมที่ port จาก 2.0 (หลังตรวจโค้ด P1 รอบแรก):**
+  - `SuspendAsync` ไม่ต้องปิดพอร์ตภายในการเรียกนั้น — task จบเมื่อ loop ของ feed ปิดพอร์ตจริงแล้ว (ปลุก loop ทันที) ·
+    `ct` ถูก cancel ระหว่างรอ → task เป็น canceled (depth ยังนับ) · feed ที่ Off อยู่แล้วหรือ disposed → จบทันที
+  - ชื่อ mutex ใช้รูปแบบเดิมของ 2.0 ด้วย appId `AIMonitorMini`: `Local\AIMonitorMini_<12 hex ของ SHA-256(appId_SID)>` (แทน §2.3) ·
+    ตรวจผ่าน property `MutexName` ของ instance ที่สร้างด้วย constructor เปล่า (ขึ้นต้นด้วย `Local\AIMonitorMini_`)
+  - registrar ใช้ `public const string DefaultValueName = "AIMonitorMini"` และ property `ValueName` (แทน const `ValueName`)
