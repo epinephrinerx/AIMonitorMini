@@ -403,3 +403,22 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   5. เทสต์ที่อ่อน (vacuous) ให้ Test Author ทำให้แข็งขึ้น โดยเฉพาะเทสต์ thread-safety ต้องเรียก `Step`/`SuspendAsync`/`Resume`/`Dispose` พร้อมกันจริง
      และเพิ่ม regression ของ K22.1 และ K23.2 ตาม repro ของ Reviewer1/2
   6. `"<exe>" --tray` ทดสอบใน P3
+
+## 15. คำตัดสินต่อคำถาม Test Author P2 (2026-11-26)
+
+- **K27** (แก้ K25 บางส่วน)
+  1. `IProviderQuotaClient` ไม่มี id → `RefreshAllUseCase` รับ `IEnumerable<ProviderRegistration>` โดย
+     `public sealed record ProviderRegistration(string Id, string Name, IProviderQuotaClient Client)` (Application.Providers) · ผลลัพธ์ key ด้วย `Id` ·
+     ลงทะเบียนตาม V4: (`claude`,`Claude`), (`openai`,`Codex`), (`agy`,`Antigravity`) — ชื่อที่แสดงมาจาก `Name`
+  2. AGY ไม่มี argument → `/k ""<exe>""`
+  3. `LoginCommandLine.Build` บังคับชุด argument เอง: ยอมรับเฉพาะ `[]`, `["login"]`, `["auth","login"]` · อื่น → null
+  4. `LoginCommand` ไม่เป็น null ทุกครั้งที่หาเครื่องมือเจอ (รวม SignedIn — ใช้ login ใหม่ได้) · null เฉพาะ ToolMissing
+  5. AGY snapshot ที่มี Error แต่ Detection null → `NotSignedIn`, Detail = Error
+  6. client throw `OperationCanceledException` โดยผู้เรียกไม่ได้ cancel และไม่ timeout → `Refresh failed`
+  7. `request` ส่งต่อให้ client ทุกตัวตามเดิมไม่แก้
+  8. Detail ของ SignedIn ไม่บังคับค่า (ต้องผ่าน G6 เท่านั้น)
+
+## 16. คำตัดสินระหว่างรวม P1 รอบ 2 (2026-11-26)
+
+- **K28** `DisplayFeed.Step()` เป็นตัวขับ loop สำหรับเทสต์ (production ใช้ `Start`) — ไม่รองรับการเรียก `Step` ซ้อนกันหลาย thread หรือพร้อมกับ loop ของ `Start` ·
+  "ทุกเมธอดเรียกจาก thread ใดก็ได้" (K10) หมายถึง `Configure`/`Publish`/`SuspendAsync`/`Resume`/`Dispose` ที่ถูกเรียกพร้อมกับ loop ตัวเดียว (Start หรือ Step จาก thread เดียว)
