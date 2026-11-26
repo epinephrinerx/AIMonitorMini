@@ -368,3 +368,16 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
      ก่อน assign `_connection` — ถ้า disposed หรือ suspended ให้ปิด candidate ทันทีและไม่เปลี่ยน state เป็น `Connected` · waiter ของ `SuspendAsync` จบเมื่อไม่มี
      connection เหลือจริงเท่านั้น (หรือเมื่อ Dispose จบแล้ว) · การรอ loop ใน Dispose เกินเวลาได้ แต่ connection ที่เกิดทีหลังต้องถูกปิดโดย step นั้นเอง
   3. (should-fix 3) `JsonSettingsStore` ไม่มี logger — ผู้เรียก (P3, T8 log) เป็นผู้ log เมื่อ `Save` คืน false · P1 ไม่ต้องแก้
+
+## 12. คำตัดสินต่อคำถาม Test Author P4 (2026-11-26)
+
+- **K24**
+  1. `BoardPortClassifier` ตัดพอร์ต `BTHENUM` ออกจากรายการที่คืน · `Description` = ชื่อ PnP ที่ตัด ` (COMn)` ท้ายออก
+  2. 8 MB = 8,388,608 ไบต์ · เท่ากับพอดีรับได้ · มากกว่าปฏิเสธ
+  3. release ที่ `prerelease=true` หรือ `browser_download_url` ไม่อยู่ใต้ prefix ของ K6 → `Latest release has no firmware file` (catalog ตรวจด้วย ไม่ใช่แค่ downloader)
+  4. `digest` ที่ไม่อยู่ในรูป `sha256:<64 hex>` → `Release has no checksum; not flashing`
+  5. `LastFlashedFirmware` เก็บรูป tag เช่น `v0.2.0`
+  6. ตรวจว่ามี esptool ก่อน suspend — ไม่มี → `Failed` (K14) โดยไม่เรียก `SuspendAsync`/`Resume`
+  7. progress ที่เกิน 100 → 100
+  8. ไม่มีปุ่มยกเลิกการ flash ใน v1 · `ct` ของ `FlashAsync` ใช้ตอนปิดแอปเท่านั้น: ถูก cancel → kill esptool, `Resume()`, แล้ว throw `OperationCanceledException`
+  9. ย้ำ K22 ข้อ 6: รอ `SuspendAsync` ได้ **15 s** (ไม่ใช่ 5 s)
