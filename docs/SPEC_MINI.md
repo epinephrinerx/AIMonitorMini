@@ -480,3 +480,20 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   2. `RefreshAllUseCase` ข้าม client ที่ถูกตัดด้วย `DisabledProviders`/`OnlyProviderId` ได้ (ไม่อยู่ในผลลัพธ์) · K27.7 ใช้กับ client ที่ถูกเรียก
   3. literal `ApiKey` ใน `OpenAiCredentialKind` และ comment ที่อ้าง `OpenAiApiKeyCandidate` ให้ตัดออก (เป็นส่วนของ API key ที่ถูกตัด) ถ้า compile ได้
   4. namespace ตาม K30.4 (ตาม 2.0 ตรงตัว) — เทสต์ปรับตาม
+
+## 21. คำตัดสินต่อ Test Author / Reviewer1 P3 (2026-11-26)
+
+- **K33**
+  1. `IDelay` ใช้ `AIMonitorMini.Application.Time.IDelay` (K31.2) ไฟล์ `src/AIMonitorMini.Application/Time/IDelay.cs` เนื้อหาตรงกับของ P4 ทุกไบต์ · `SystemDelay` อยู่ Infrastructure/Time
+  2. `LoginWindowViewModel` ต้องเปิดเผยต่อแถว: `StatusText` (T6 + `Couldn't check` สำหรับ Unknown), `Hint` (ข้อความคงที่ของ T6 หรือ `Install <tool> and make sure it is on PATH.`
+     สำหรับ ToolMissing โดย `<tool>` = `Claude Code` / `Codex` / `AGY`), `Detail` (ค่าของ provider ไม่ถูกแทน), `CanLogIn` — หน้าต่าง WPF แค่แสดงค่าเหล่านี้
+  3. ViewModel รับ `Func<IReadOnlyDictionary<string, ProviderSnapshot>>` สำหรับ snapshot ล่าสุด และส่งเข้า `GetStatusesAsync` ทุกครั้ง (รวมตอน poll) — AGY จึงเปลี่ยนสถานะได้ ·
+     K4 ตรวจหลัง refresh รอบแรกจบแล้วเท่านั้น
+  4. หน้าต่าง Login re-render ทุกครั้งที่ VM เปลี่ยน (PropertyChanged) — รวมข้อความ `Could not open a terminal.` และแถวที่เปลี่ยนเป็น SignedIn ระหว่าง poll
+  5. refresh มีได้ทีละรอบ (gate): timer/`Refresh now`/เปลี่ยน interval/callback หลัง sign-in ขณะมีรอบกำลังทำ → จองไว้หนึ่งรอบ ทำต่อทันทีเมื่อรอบเดิมจบ (ไม่ซ้อน)
+  6. callback หลัง sign-in: refresh provider นั้น แล้ว **รวม** ผลเข้ากับ snapshot เดิมของ provider อื่น → Build+Publish+อัปเดตเมนู/tooltip
+  7. เมนู tray สร้างใหม่ตอน `Opening` (สถานะจอ, รายชื่อพอร์ต, countdown ปัจจุบัน) · ห้าม dispose เมนูที่เปิดอยู่ · dispose เมนูเก่าทุกครั้งที่แทน · tooltip อัปเดตเมื่อ state ของ feed เปลี่ยน (ตรวจทุก 2 s ได้)
+  8. tooltip ตอนเริ่มใช้ `TooltipText.Build` (ไม่มีข้อความ hard-code)
+  9. `FileLog`: บรรทัดที่ยาวเกิน cap → หมุนแล้วเขียนตัดให้ไฟล์ ≤ cap (K31.5)
+  10. กด Log in ซ้ำได้: เปิด terminal ใหม่และเริ่มนับ 10 นาทีใหม่
+  11. exception ในการตรวจ first-run หลัง tray ขึ้นแล้ว → log และทำงานต่อ ไม่ Shutdown · handler ของ single-instance ใช้ `Dispatcher.BeginInvoke` · การเปิด Flash ซ้ำต้อง idempotent
