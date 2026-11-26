@@ -133,6 +133,9 @@ public sealed class FlashBusyPortSpecTests : IDisposable
     {
         Directory.CreateDirectory(Path.Combine(_dir, "firmware"));
         File.WriteAllBytes(Path.Combine(_dir, "firmware", "aimonitor-cyd-v0.2.0.bin"), [1, 2, 3]);
+        var esptoolDir = Path.Combine(_dir, "tools", "esptool");
+        Directory.CreateDirectory(esptoolDir);
+        File.WriteAllBytes(Path.Combine(esptoolDir, "esptool.exe"), [0]); // never executed: the runner is a fake; FirmwareFlasher only checks it exists
         var firmware = Encoding.ASCII.GetBytes("firmware-bytes");
         var digest = "sha256:" + Convert.ToHexString(SHA256.HashData(firmware)).ToLowerInvariant();
         var release = $$"""{"tag_name":"v0.3.0","assets":[{"name":"aimonitor-cyd-v0.3.0.bin","browser_download_url":"{{Bin}}","size":{{firmware.Length}},"digest":"{{digest}}"}]}""";
@@ -163,6 +166,12 @@ public sealed class FlashBusyPortSpecTests : IDisposable
 
         return vm;
     }
+
+    private void AssertFlashedOn(string port, FlashViewModel vm) =>
+        Assert.True(_runner.Ports.SequenceEqual([port]), $"expected the runner to be called once on {port}; calls: [{string.Join(", ", _runner.Ports)}]; StatusMessage: '{vm.StatusMessage}'");
+
+    private void AssertNotFlashed(FlashViewModel vm) =>
+        Assert.True(_runner.Ports.Count == 0, $"expected no flash; runner calls: [{string.Join(", ", _runner.Ports)}]; StatusMessage: '{vm.StatusMessage}'");
 
     private static Task Run(FlashViewModel vm, bool online) => online ? vm.DownloadAndFlashOnlineAsync() : vm.FlashBundledAsync();
 
@@ -206,7 +215,7 @@ public sealed class FlashBusyPortSpecTests : IDisposable
         Assert.Equal(TimeSpan.FromSeconds(10), close.Wait);
         Assert.Equal([Legacy], close.Targets.ToList());
         Assert.Equal(0, _forceAsked);
-        Assert.Equal(["COM3"], _runner.Ports);
+        AssertFlashedOn("COM3", vm);
     }
 
     [Theory]
@@ -225,7 +234,7 @@ public sealed class FlashBusyPortSpecTests : IDisposable
 
         Assert.Equal(1, _forceAsked);
         Assert.Equal([Legacy], Assert.Single(_procs.ForceCalls).ToList());
-        Assert.Equal(["COM3"], _runner.Ports);
+        AssertFlashedOn("COM3", vm);
     }
 
     [Theory]
@@ -242,7 +251,7 @@ public sealed class FlashBusyPortSpecTests : IDisposable
         await Run(vm, online);
 
         Assert.Empty(_procs.ForceCalls);
-        Assert.Empty(_runner.Ports);
+        AssertNotFlashed(vm);
         Assert.Equal("Flash cancelled.", vm.StatusMessage);
     }
 
@@ -261,7 +270,7 @@ public sealed class FlashBusyPortSpecTests : IDisposable
         await Run(vm, online);
 
         Assert.Single(_procs.ForceCalls);
-        Assert.Empty(_runner.Ports);
+        AssertNotFlashed(vm);
         Assert.Equal("Could not close AIMonitor.", vm.StatusMessage);
     }
 
@@ -279,7 +288,7 @@ public sealed class FlashBusyPortSpecTests : IDisposable
         await Run(vm, online);
 
         Assert.Empty(_procs.ForceCalls);
-        Assert.Empty(_runner.Ports);
+        AssertNotFlashed(vm);
         Assert.Equal("Flash cancelled.", vm.StatusMessage);
     }
 
@@ -297,7 +306,7 @@ public sealed class FlashBusyPortSpecTests : IDisposable
         await Run(vm, online);
 
         Assert.Equal("COM5", vm.SelectedPort?.PortName);
-        Assert.Empty(_runner.Ports);
+        AssertNotFlashed(vm);
         Assert.Empty(_procs.CloseCalls);
         Assert.Equal("Selected COM5. Press Flash to continue.", vm.StatusMessage);
     }
@@ -313,7 +322,7 @@ public sealed class FlashBusyPortSpecTests : IDisposable
 
         await Run(vm, online);
 
-        Assert.Empty(_runner.Ports);
+        AssertNotFlashed(vm);
         Assert.Equal(BoardPortClassifier.NoBoardFoundMessage, vm.StatusMessage);
     }
 
@@ -328,7 +337,7 @@ public sealed class FlashBusyPortSpecTests : IDisposable
 
         await Run(vm, online);
 
-        Assert.Empty(_runner.Ports);
+        AssertNotFlashed(vm);
         Assert.Empty(_procs.CloseCalls);
         Assert.Equal("Flash cancelled.", vm.StatusMessage);
     }
@@ -344,7 +353,7 @@ public sealed class FlashBusyPortSpecTests : IDisposable
 
         await Run(vm, online);
 
-        Assert.Empty(_runner.Ports);
+        AssertNotFlashed(vm);
         Assert.Empty(_procs.CloseCalls);
         Assert.Equal("Flash cancelled.", vm.StatusMessage);
     }
@@ -362,7 +371,7 @@ public sealed class FlashBusyPortSpecTests : IDisposable
         await Run(vm, online);
 
         Assert.Empty(_asked);
-        Assert.Equal(["COM3"], _runner.Ports);
+        AssertFlashedOn("COM3", vm);
     }
 
     [Theory]
@@ -377,7 +386,7 @@ public sealed class FlashBusyPortSpecTests : IDisposable
         await Run(vm, online);
 
         Assert.Empty(_asked);
-        Assert.Equal(["COM3"], _runner.Ports);
+        AssertFlashedOn("COM3", vm);
     }
 
     [Theory]
@@ -427,6 +436,6 @@ public sealed class FlashBusyPortSpecTests : IDisposable
 
         await vm.FlashBundledAsync();
 
-        Assert.Equal(["COM3"], _runner.Ports);
+        AssertFlashedOn("COM3", vm);
     }
 }
