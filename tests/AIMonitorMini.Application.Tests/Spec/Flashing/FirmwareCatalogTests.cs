@@ -276,4 +276,16 @@ public sealed class FirmwareCatalogTests : IDisposable
         Assert.Null(fw);
         Assert.Contains(FlashApi.NoFirmwareFileText, error);
     }
+
+    [Fact(Timeout = 30000)]
+    public async Task Constructor_timeout_ends_a_slow_request_with_could_not_check() // SPEC K38.4 (default 10 s)
+    {
+        var http = new HttpClient(new DelayHandler(TimeSpan.FromSeconds(20), () => FakeHandler.Json(ReleaseJson("v0.3.0", "aimonitor-cyd-v0.3.0.bin"))));
+        var catalog = FlashApi.CatalogWithTimeout(http, TimeSpan.FromMilliseconds(50));
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var (fw, error) = await FlashApi.Check(catalog); // caller token is never cancelled
+        Assert.Null(fw);
+        Assert.StartsWith(FlashApi.CouldNotCheckPrefix, error);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10));
+    }
 }

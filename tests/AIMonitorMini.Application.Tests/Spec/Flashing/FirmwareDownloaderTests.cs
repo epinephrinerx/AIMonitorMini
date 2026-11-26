@@ -331,4 +331,29 @@ public sealed class FirmwareDownloaderTests : IDisposable
         Assert.Null(path);
         Assert.StartsWith(FlashApi.DownloadFailedPrefix, error);
     }
+
+    [Fact(Timeout = 30000)]
+    public async Task Constructor_timeout_ends_a_stalled_body_with_download_failed() // SPEC K38.4 / K35.5 (default 120 s)
+    {
+        var http = new HttpClient(new DelayHandler(TimeSpan.Zero,
+            () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new HangingStream()) }));
+        var d = FlashApi.DownloaderWithTimeout(http, _cache, TimeSpan.FromMilliseconds(50));
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var r = await d.DownloadAsync(Rel("sha256:" + GoodHash), "1.2.3", CancellationToken.None); // caller not cancelled
+        Assert.Null(r.FilePath);
+        Assert.StartsWith(FlashApi.DownloadFailedPrefix, r.ErrorMessage);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10));
+        AssertNoFilesLeft();
+    }
+
+    [Fact(Timeout = 30000)]
+    public async Task Constructor_timeout_ends_a_slow_response_with_download_failed() // SPEC K38.4
+    {
+        var http = new HttpClient(new DelayHandler(TimeSpan.FromSeconds(20), () => FakeHandler.Bytes(Good)));
+        var d = FlashApi.DownloaderWithTimeout(http, _cache, TimeSpan.FromMilliseconds(50));
+        var r = await d.DownloadAsync(Rel("sha256:" + GoodHash), "1.2.3", CancellationToken.None);
+        Assert.Null(r.FilePath);
+        Assert.StartsWith(FlashApi.DownloadFailedPrefix, r.ErrorMessage);
+        AssertNoFilesLeft();
+    }
 }

@@ -96,6 +96,13 @@ ot\here\esptool.exe";
     // ---- F4 ----
     public static FirmwareCatalog Catalog(HttpClient http) => new(http);
 
+    /// <summary>K38.4 ctor with optional timeout; reflection keeps the project compiling before the parameter exists.</summary>
+    public static FirmwareCatalog CatalogWithTimeout(HttpClient http, TimeSpan timeout) =>
+        (FirmwareCatalog)Activator.CreateInstance(typeof(FirmwareCatalog), http, (TimeSpan?)timeout)!;
+
+    public static FirmwareDownloader DownloaderWithTimeout(HttpClient http, string dir, TimeSpan timeout) =>
+        (FirmwareDownloader)Activator.CreateInstance(typeof(FirmwareDownloader), http, dir, (TimeSpan?)timeout)!;
+
     public static async Task<(OnlineFirmwareRelease? Firmware, string? Error)> Check(FirmwareCatalog c, string appVersion = "1.2.3")
     {
         var r = await c.CheckOnlineAsync(appVersion, CancellationToken.None);
@@ -154,6 +161,38 @@ internal sealed class FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> 
 
     public static HttpResponseMessage Broken(byte[] prefix) =>
         new(HttpStatusCode.OK) { Content = new StreamContent(new BrokenStream(prefix)) };
+}
+
+/// <summary>Handler that answers only after a delay (honours cancellation).</summary>
+internal sealed class DelayHandler(TimeSpan delay, Func<HttpResponseMessage> respond) : HttpMessageHandler
+{
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        await Task.Delay(delay, cancellationToken);
+        return respond();
+    }
+}
+
+/// <summary>Body that never delivers data; ends only when the read is cancelled.</summary>
+internal sealed class HangingStream : Stream
+{
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override void Flush() { }
+    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException("sync read would hang");
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        await Task.Delay(Timeout.Infinite, cancellationToken);
+        return 0;
+    }
+
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }
 
 /// <summary>Readable stream that yields a prefix and then throws, simulating a dropped connection.</summary>
