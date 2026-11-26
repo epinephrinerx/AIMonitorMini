@@ -4,8 +4,5 @@ namespace AIMonitorMini.Infrastructure.Time;
 
 public sealed class SystemDelay : IDelay
 {
-    public Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken = default)
-    {
-        return Task.Delay(delay, cancellationToken);
-    }
+    public Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken = default) => Task.Delay(delay, cancellationToken);
 }
