@@ -16,7 +16,8 @@ internal sealed class LoginWindow : Window
         _viewModel = viewModel;
         Title = "AIMonitor Mini — Login";
         Width = 540;
-        Height = 300;
+        MinHeight = 200;
+        SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.CanResize;
         var root = new DockPanel { Margin = new Thickness(12) };
         var refresh = new System.Windows.Controls.Button { Content = "Refresh", Width = LoginLayout.ButtonWidth, Height = LoginLayout.ButtonHeight, Padding = LoginLayout.ButtonPadding, HorizontalAlignment = System.Windows.HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };

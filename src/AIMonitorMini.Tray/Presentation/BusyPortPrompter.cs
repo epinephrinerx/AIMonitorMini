@@ -20,10 +20,14 @@ internal sealed class BusyPortPrompter(
     private long _askedSequence = -1;
     private bool _wasBusy;
     private bool _feedConnected;
+    private bool _muted;
+
+    public void ResetMute() => _muted = false;
 
     public async Task OnBusyPortsChangedAsync(IReadOnlyList<string> ports, bool feedConnected)
     {
         _feedConnected = feedConnected;
+        if (feedConnected || isFeedConnected?.Invoke() == true) ResetMute();
         if (feedConnected || ports.Count == 0)
         {
             _wasBusy = false;
@@ -39,10 +43,10 @@ internal sealed class BusyPortPrompter(
             _eventSequence++;
         }
         var sequence = _eventSequence;
-        if (!CanPrompt(sequence) || _askedSequence == sequence || !_dialogGate.Wait(0)) return;
+        if (!CanPrompt(sequence) || _muted || _askedSequence == sequence || !_dialogGate.Wait(0)) return;
         try
         {
-            if (!CanPrompt(sequence) || _askedSequence == sequence) return;
+            if (!CanPrompt(sequence) || _muted || _askedSequence == sequence) return;
             IReadOnlyList<LegacyMonitorProcess> targets;
             try { targets = processes.Find(); } catch { return; }
             if (targets.Count == 0) return;
@@ -50,7 +54,7 @@ internal sealed class BusyPortPrompter(
             _askedSequence = sequence;
             var choice = await ask(ports);
             if (!CanPrompt(sequence)) return;
-            if (choice == BusyPortChoice.DoNothing) return;
+            if (choice == BusyPortChoice.DoNothing) { _muted = true; return; }
             if (choice == BusyPortChoice.FindAnotherPort)
             {
                 var port = await Task.Run(() => findPort(ports));
@@ -71,7 +75,7 @@ internal sealed class BusyPortPrompter(
             var force = await askForce();
             if (!CanPrompt(sequence)) return;
             if (!force || !CanPrompt(sequence)) return;
-            if (processes.ForceClose(targets))
+            if (await Task.Run(() => processes.ForceClose(targets)))
             {
                 if (CanPrompt(sequence)) retryNow();
             }

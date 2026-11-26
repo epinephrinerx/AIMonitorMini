@@ -147,4 +147,33 @@ public sealed class LoginLayoutAndPortChoiceSpecTests
     {
         Assert.Equal("COM5 — USB Serial (ESP32 board?) — free", new PortChoice(Likely, PortAvailability.Free).DisplayLabel);
     }
+
+    // ---------- L3 + K49.1: the real LoginWindow (built on STA, never shown) ----------
+
+    [Fact]
+    public void Refresh_button_has_the_same_size_and_padding_as_Log_in() // L3
+    {
+        Sta(() =>
+        {
+            var window = new LoginWindow(new Spec.TrayAdapter.LoginHarness().Vm);
+
+            var refresh = Descendants<Button>(window).Single(b => Equals(b.Content, "Refresh"));
+            Assert.Equal(96d, refresh.Width);
+            Assert.Equal(32d, refresh.Height);
+            Assert.Equal(new Thickness(12, 4, 12, 4), refresh.Padding);
+        });
+    }
+
+    [Fact]
+    public void Login_window_sizes_to_content_in_height_with_fixed_width_and_min_height() // K49.1
+    {
+        Sta(() =>
+        {
+            var window = new LoginWindow(new Spec.TrayAdapter.LoginHarness().Vm);
+
+            Assert.Equal(SizeToContent.Height, window.SizeToContent);
+            Assert.Equal(540d, window.Width);
+            Assert.Equal(200d, window.MinHeight);
+        });
+    }
 }

@@ -51,16 +51,93 @@ public sealed class BuildNoPortableSpecTests
         Assert.Contains(CleanupRegex, Script());
     }
 
-    [Fact]
-    public void Cleanup_pattern_matches_only_old_portable_names() // K44.16 oracle for the regex above
+    private static string RegexFromScript()
     {
-        var rx = new Regex(CleanupRegex);
+        var m = Regex.Match(Script(), @"'(\^AIMonitorMini[^']*\$)'");
+        Assert.True(m.Success, "cleanup regex literal not found in build_installer.ps1");
+        return m.Groups[1].Value;
+    }
+
+    [Fact]
+    public void Cleanup_pattern_taken_from_the_script_matches_only_old_portable_names() // K44.16
+    {
+        var rx = new Regex(RegexFromScript());
         Assert.Matches(rx, "AIMonitorMini 0.1.0.exe");
         Assert.Matches(rx, "AIMonitorMini 12.34.567.exe");
         Assert.DoesNotMatch(rx, "AIMonitorMini Setup 0.1.0.exe");
         Assert.DoesNotMatch(rx, "AIMonitorMini 0.1.0.exe.bak");
         Assert.DoesNotMatch(rx, "AIMonitorMini 0.1.exe");
         Assert.DoesNotMatch(rx, "notes.txt");
+    }
+
+    private const string RunCleanupSnippet = @"
+$ErrorActionPreference = 'Stop'
+$t = $null; $e = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($env:AIMM_SCRIPT, [ref]$t, [ref]$e)
+$found = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.PipelineAst] -and $n.Extent.Text -match 'Remove-Item' -and $n.Extent.Text -match 'installerOutDir' }, $true))
+if ($found.Count -eq 0) { Write-Output 'NO-CLEANUP-STATEMENT'; exit 0 }
+$stmt = ($found | Sort-Object { $_.Extent.Text.Length } | Select-Object -First 1).Extent.Text
+$installerOutDir = $env:AIMM_DIR
+Invoke-Expression $stmt
+Write-Output 'DONE'
+";
+
+    [Fact]
+    public async Task Running_the_cleanup_statement_removes_only_old_portable_files_in_a_temp_dir() // K44.16 (never the real installer_out)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "aimm-cleanup-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string[] removed = ["AIMonitorMini 0.1.0.exe", "AIMonitorMini 1.22.333.exe"];
+            string[] kept = ["AIMonitorMini Setup 0.1.0.exe", "notes.txt", "AIMonitorMini 0.1.0.exe.bak", "AIMonitorMini 0.1.exe"];
+            foreach (var f in removed.Concat(kept))
+            {
+                File.WriteAllText(Path.Combine(dir, f), "x");
+            }
+
+            var dirNamedLikePortable = Path.Combine(dir, "AIMonitorMini 9.9.9.exe");
+            Directory.CreateDirectory(dirNamedLikePortable);
+            File.WriteAllText(Path.Combine(dirNamedLikePortable, "inner.txt"), "x");
+
+            var psi = new System.Diagnostics.ProcessStartInfo(PsAst.FindOnPath("powershell.exe") ?? throw new FileNotFoundException("powershell.exe"))
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+            };
+            foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(RunCleanupSnippet)) })
+            {
+                psi.ArgumentList.Add(a);
+            }
+
+            psi.Environment["AIMM_SCRIPT"] = ScriptPath();
+            psi.Environment["AIMM_DIR"] = dir;
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            var stdout = p.StandardOutput.ReadToEndAsync();
+            var stderr = p.StandardError.ReadToEndAsync();
+            await p.WaitForExitAsync(new CancellationTokenSource(60_000).Token);
+            var output = (await stdout).Trim();
+            Assert.True(output == "DONE", $"cleanup statement not found or failed. stdout='{output}' stderr='{await stderr}'");
+
+            foreach (var f in removed)
+            {
+                Assert.False(File.Exists(Path.Combine(dir, f)), $"{f} should have been removed");
+            }
+
+            foreach (var f in kept)
+            {
+                Assert.True(File.Exists(Path.Combine(dir, f)), $"{f} must be kept");
+            }
+
+            Assert.True(Directory.Exists(dirNamedLikePortable), "a directory named like a portable file must be kept");
+            Assert.True(File.Exists(Path.Combine(dirNamedLikePortable, "inner.txt")));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
     }
 
     [Fact]

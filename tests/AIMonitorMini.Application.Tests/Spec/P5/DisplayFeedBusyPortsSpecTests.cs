@@ -107,8 +107,10 @@ public sealed class DisplayFeedBusyPortsSpecTests
         feed.Step(); // COM3 is busy, COM5 answers: the attempt ends connected
 
         Assert.Equal(DisplayFeedState.Connected, feed.State);
+        Assert.Equal(1, _port.OpenCount("COM3")); // the busy port really was probed in this attempt (not vacuous)
+        Assert.Equal(1, _port.OpenCount("COM5"));
         Assert.Empty(feed.BusyPorts);
-        Assert.All(_events, e => Assert.Empty(e));
+        Assert.DoesNotContain(_events, e => e.Count > 0);
     }
 
     [Fact]
@@ -147,6 +149,35 @@ public sealed class DisplayFeedBusyPortsSpecTests
         Assert.Empty(feed.BusyPorts);
         Assert.Equal(2, _events.Count);
         Assert.Empty(_events[^1]);
+    }
+
+    [Fact]
+    public void Configure_to_another_port_clears_BusyPorts_immediately_before_any_Step() // K44.6 (event may wait for the loop)
+    {
+        _port.Add("COM3", P5Mode.Unauthorized);
+        _port.Add("COM9", P5Mode.IoError);
+        using var feed = Create();
+        feed.Configure(true, "COM3");
+        feed.Step();
+        AssertSet(["COM3"], feed.BusyPorts);
+
+        feed.Configure(true, "COM9");
+
+        Assert.Empty(feed.BusyPorts);
+    }
+
+    [Fact]
+    public void Disabling_clears_BusyPorts_immediately_before_any_Step() // K44.6
+    {
+        _port.Add("COM3", P5Mode.Unauthorized);
+        using var feed = Create();
+        feed.Configure(true, "auto");
+        feed.Step();
+        AssertSet(["COM3"], feed.BusyPorts);
+
+        feed.Configure(false, "auto");
+
+        Assert.Empty(feed.BusyPorts);
     }
 
     [Fact]

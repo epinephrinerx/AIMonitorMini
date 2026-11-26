@@ -35,11 +35,13 @@ public sealed class FlashBusyPortSpecTests : IDisposable
     private sealed class ScanPort : ISerialDisplayPort
     {
         public Dictionary<string, Exception?> Behaviour { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public List<string> Opened { get; } = [];
 
         public IReadOnlyList<string> GetPortNames() => [.. Behaviour.Keys];
 
         public ISerialDisplayConnection Open(string portName)
         {
+            lock (Opened) { Opened.Add(portName); }
             if (Behaviour.TryGetValue(portName, out var ex) && ex is not null)
             {
                 throw ex;
@@ -59,7 +61,16 @@ public sealed class FlashBusyPortSpecTests : IDisposable
 
     private sealed class Finder(params BoardPort[] ports) : IBoardPortFinder
     {
-        public IReadOnlyList<BoardPort> FindPorts() => ports;
+        public ManualResetEventSlim? Gate { get; set; }
+        public Exception? Throws { get; set; }
+        public int Calls;
+
+        public IReadOnlyList<BoardPort> FindPorts()
+        {
+            Interlocked.Increment(ref Calls);
+            Gate?.Wait(TimeSpan.FromSeconds(20));
+            return Throws is { } ex ? throw ex : ports;
+        }
     }
 
     private sealed class Procs : ILegacyMonitorProcesses
@@ -125,6 +136,8 @@ public sealed class FlashBusyPortSpecTests : IDisposable
 
     private readonly ScanPort _scan = new();
     private readonly Procs _procs = new();
+    private Finder _finder = null!;
+    private string? _miniActive;
     private readonly Runner _runner = new();
     private readonly List<IReadOnlyList<string>> _asked = [];
     private int _forceAsked;
@@ -146,7 +159,7 @@ public sealed class FlashBusyPortSpecTests : IDisposable
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(firmware) }
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(release, Encoding.UTF8, "application/json") };
         }));
-        var finder = new Finder(boards);
+        var finder = _finder = new Finder(boards);
         var clock = new Clock();
         var deps = new FlashDependencies(
             finder,
@@ -156,7 +169,7 @@ public sealed class FlashBusyPortSpecTests : IDisposable
             new Settings(),
             _dir,
             "1.2.3",
-            Scanner: new PortAvailabilityScanner(finder, _scan, () => null),
+            Scanner: new PortAvailabilityScanner(finder, _scan, () => _miniActive),
             LegacyMonitor: _procs);
         var vm = new FlashViewModel(deps);
         if (online)
@@ -437,5 +450,125 @@ public sealed class FlashBusyPortSpecTests : IDisposable
         await vm.FlashBundledAsync();
 
         AssertFlashedOn("COM3", vm);
+    }
+
+    // ---------- K49.3: pre-flash check opens only the captured port ----------
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Pre_flash_check_opens_only_the_captured_port(bool online)
+    {
+        Free("COM3");
+        Free("COM5");
+        var vm = await CreateAsync(online, Com3, Com5);
+        vm.SelectedPort = Com3;
+
+        await Run(vm, online);
+
+        AssertFlashedOn("COM3", vm);
+        Assert.DoesNotContain("COM5", _scan.Opened);
+        Assert.Contains("COM3", _scan.Opened);
+    }
+
+    // ---------- FindFreePortsAsync (F9, K48, K49.2) ----------
+
+    private static readonly BoardPort Com6 = new("COM6", "Communications Port", false);
+    private static readonly BoardPort Com8 = new("COM8", "USB Serial", true);
+
+    [Fact]
+    public async Task FindFree_replaces_the_choices_with_the_scan_result_and_exact_suffix_labels()
+    {
+        Busy("COM3");
+        Free("COM5");
+        _scan.Behaviour["COM6"] = new IOException("gone");
+        _miniActive = "COM8";
+        var vm = await CreateAsync(false, Com3, Com5, Com6, Com8);
+        Assert.All(vm.PortChoices, c => Assert.Null(c.Availability)); // before: plain list
+
+        await vm.FindFreePortsAsync();
+
+        Assert.Equal(
+        [
+            Com3.DisplayLabel + " — in use",
+            Com5.DisplayLabel + " — free",
+            Com6.DisplayLabel + " — unavailable",
+            Com8.DisplayLabel + " — used by AIMonitor Mini",
+        ], vm.PortChoices.Select(c => c.DisplayLabel).ToList());
+    }
+
+    [Fact]
+    public async Task FindFree_auto_selects_the_PickBoard_result()
+    {
+        Busy("COM3");
+        Free("COM5");
+        var vm = await CreateAsync(false, Com3, Com5);
+        vm.SelectedPort = Com3;
+
+        await vm.FindFreePortsAsync();
+
+        Assert.Equal("COM5", vm.SelectedPort?.PortName); // first likely board that is Free or UsedByMini
+    }
+
+    [Fact]
+    public async Task FindFree_with_no_usable_board_clears_the_selection_and_shows_the_no_board_message() // K48.3
+    {
+        Busy("COM3");
+        var vm = await CreateAsync(false, Com3);
+        Assert.NotNull(vm.SelectedPort); // initial selection is the likely board
+
+        await vm.FindFreePortsAsync();
+
+        Assert.Null(vm.SelectedPort);
+        Assert.False(vm.CanFlashBundled);
+        Assert.True(vm.PortWarning == BoardPortClassifier.NoBoardFoundMessage || vm.StatusMessage == BoardPortClassifier.NoBoardFoundMessage,
+            $"PortWarning='{vm.PortWarning}' StatusMessage='{vm.StatusMessage}'");
+    }
+
+    [Fact]
+    public async Task FindFree_when_the_listing_fails_keeps_the_fallback_list_and_selection() // K48.1 / K44.12
+    {
+        Free("COM3");
+        Free("COM5");
+        var vm = await CreateAsync(false, Com3, Com5);
+        vm.SelectedPort = Com5;
+        var before = vm.PortChoices.Select(c => c.DisplayLabel).ToList();
+        _finder.Throws = new InvalidOperationException("wmi");
+
+        await vm.FindFreePortsAsync();
+
+        Assert.Equal(before, vm.PortChoices.Select(c => c.DisplayLabel).ToList());
+        Assert.Equal("COM5", vm.SelectedPort?.PortName);
+        Assert.Equal("Could not list serial ports.", vm.PortWarning);
+    }
+
+    [Fact]
+    public async Task FindFree_while_scanning_returns_immediately_and_the_buttons_are_disabled() // K49.2 / K48.4
+    {
+        Free("COM3");
+        var vm = await CreateAsync(true, Com3);
+        Assert.True(vm.CanFlashBundled);
+        Assert.True(vm.CanFlashOnline);
+        Assert.True(vm.CanCheckOnline);
+        using var gate = new ManualResetEventSlim(false);
+        _finder.Gate = gate;
+        var callsBefore = _finder.Calls;
+
+        var first = vm.FindFreePortsAsync();
+        for (var i = 0; i < 200 && !vm.IsScanning; i++) await Task.Delay(10);
+        Assert.True(vm.IsScanning);
+        Assert.False(vm.CanFlashBundled);
+        Assert.False(vm.CanFlashOnline);
+        Assert.False(vm.CanCheckOnline);
+
+        var second = vm.FindFreePortsAsync();
+        await second.WaitAsync(TimeSpan.FromSeconds(2)); // returns at once although the first scan is still blocked
+        Assert.False(first.IsCompleted);
+
+        gate.Set();
+        await first.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(vm.IsScanning);
+        Assert.Equal(callsBefore + 1, _finder.Calls); // only one scan ran
+        Assert.True(vm.CanFlashBundled);
     }
 }

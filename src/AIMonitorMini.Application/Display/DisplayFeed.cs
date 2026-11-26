@@ -55,6 +55,7 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
     private readonly SemaphoreSlim _wake = new(0, int.MaxValue);
     private readonly CancellationTokenSource _stop = new();
     private readonly List<TaskCompletionSource> _suspendWaiters = [];
+    private readonly Queue<object> _pendingEvents = new();
 
     // Shared with callers; guarded by _gate.
     private bool _enabled;
@@ -70,6 +71,7 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
     private ISerialDisplayConnection? _connection;
     private string? _connectionSetting;
     private int _activeSteps;
+    private long _attemptEpoch;
     private DateTimeOffset _nextAttempt = DateTimeOffset.MinValue;
     private DateTimeOffset? _lastSent;
 
@@ -152,7 +154,6 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
     {
         var port = string.IsNullOrWhiteSpace(portName) ? AutoPort : portName.Trim();
         bool suspended;
-        IReadOnlyList<string>? clearedBusy = null;
         lock (_gate)
         {
             if (_disposed)
@@ -167,14 +168,11 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
 
             _enabled = enabled;
             _portSetting = port;
+            _attemptEpoch++;
+            _attemptEpoch++;
             _nextAttempt = DateTimeOffset.MinValue;
             suspended = _suspendDepth > 0;
-            clearedBusy = SetBusyPortsLocked([]);
-        }
-
-        if (clearedBusy is not null)
-        {
-            RaiseBusyPortsChanged(clearedBusy);
+            EnqueueBusyPortsChangedLocked([]);
         }
 
         if (!suspended)
@@ -194,6 +192,7 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
                 return;
             }
 
+            _attemptEpoch++;
             _nextAttempt = DateTimeOffset.MinValue;
             suspended = _suspendDepth > 0;
         }
@@ -395,6 +394,8 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
             dirty = _frameDirty;
         }
 
+        DrainPendingEvents();
+
         if (suspended)
         {
             CloseConnection(DisplayFeedState.Off);
@@ -414,6 +415,8 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
             suspended = _suspendDepth > 0;
             portSetting = _portSetting;
         }
+
+        DrainPendingEvents();
 
         if (suspended)
         {
@@ -446,9 +449,11 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
         if (needsConnect)
         {
             DateTimeOffset nextAttempt;
+            long attemptEpoch;
             lock (_gate)
             {
                 nextAttempt = _nextAttempt;
+                attemptEpoch = _attemptEpoch;
                 _state = DisplayFeedState.Searching;
             }
 
@@ -460,27 +465,35 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
             var connection = TryConnect(portSetting, out var busyPorts);
             if (connection is null)
             {
-                IReadOnlyList<string>? changedBusy;
+                bool isSuspended;
                 lock (_gate)
                 {
-                    _nextAttempt = now + RetryInterval;
-                    if (_suspendDepth > 0)
+                    if (_attemptEpoch == attemptEpoch)
                     {
-                        _state = DisplayFeedState.Off;
-                        busyPorts = [];
+                        _nextAttempt = now + RetryInterval;
                     }
 
-                    changedBusy = SetBusyPortsLocked(busyPorts);
+                    var stillValid = !_disposed
+                        && _suspendDepth == 0
+                        && _enabled
+                        && string.Equals(_portSetting, portSetting, StringComparison.OrdinalIgnoreCase);
+
+                    if (stillValid)
+                    {
+                        EnqueueBusyPortsChangedLocked(busyPorts);
+                    }
+                    else if (_suspendDepth > 0 || !_enabled || _disposed)
+                    {
+                        _state = DisplayFeedState.Off;
+                    }
+
+                    EnqueueConnectAttemptCompletedLocked();
+                    isSuspended = _suspendDepth > 0;
                 }
 
-                if (changedBusy is not null)
-                {
-                    RaiseBusyPortsChanged(changedBusy);
-                }
+                DrainPendingEvents();
 
-                RaiseConnectAttemptCompleted();
-
-                if (_suspendDepth > 0)
+                if (isSuspended)
                 {
                     CompleteSuspendWaiters();
                 }
@@ -489,7 +502,6 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
             }
 
             bool rejected;
-            IReadOnlyList<string>? connectedBusyChanged;
             lock (_gate)
             {
                 rejected = _disposed || _suspendDepth > 0 || !_enabled;
@@ -502,15 +514,11 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
                     _connectedPort = connection.PortName;
                 }
 
-                connectedBusyChanged = SetBusyPortsLocked([]);
+                EnqueueBusyPortsChangedLocked([]);
+                EnqueueConnectAttemptCompletedLocked();
             }
 
-            if (connectedBusyChanged is not null)
-            {
-                RaiseBusyPortsChanged(connectedBusyChanged);
-            }
-
-            RaiseConnectAttemptCompleted();
+            DrainPendingEvents();
 
             if (rejected)
             {
@@ -671,7 +679,6 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
     private void CloseConnection(DisplayFeedState state)
     {
         ISerialDisplayConnection? conn;
-        IReadOnlyList<string>? clearedBusy;
         lock (_gate)
         {
             conn = _connection;
@@ -679,13 +686,54 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
             _connectionSetting = null;
             _state = state;
             _connectedPort = null;
-            clearedBusy = SetBusyPortsLocked([]);
+            EnqueueBusyPortsChangedLocked([]);
         }
 
         SafeDispose(conn);
-        if (clearedBusy is not null)
+    }
+
+    private void EnqueueBusyPortsChangedLocked(IReadOnlyList<string> next)
+    {
+        var changed = SetBusyPortsLocked(next);
+        if (changed is not null)
         {
-            RaiseBusyPortsChanged(clearedBusy);
+            _pendingEvents.Enqueue(changed);
+        }
+    }
+
+    private void EnqueueConnectAttemptCompletedLocked()
+    {
+        _pendingEvents.Enqueue(EventArgs.Empty);
+    }
+
+    private void DrainPendingEvents()
+    {
+        List<object>? pending = null;
+        lock (_gate)
+        {
+            if (_pendingEvents.Count > 0)
+            {
+                pending = [.. _pendingEvents];
+                _pendingEvents.Clear();
+            }
+        }
+
+        if (pending is null)
+        {
+            return;
+        }
+
+        foreach (var item in pending)
+        {
+            switch (item)
+            {
+                case IReadOnlyList<string> busyPorts:
+                    RaiseBusyPortsChanged(busyPorts);
+                    break;
+                case EventArgs:
+                    RaiseConnectAttemptCompleted();
+                    break;
+            }
         }
     }
 

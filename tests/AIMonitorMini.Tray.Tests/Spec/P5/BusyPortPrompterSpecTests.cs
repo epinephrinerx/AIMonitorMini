@@ -140,8 +140,9 @@ public sealed class BusyPortPrompterSpecTests
     }
 
     [Fact]
-    public async Task A_new_event_after_the_set_clears_asks_again() // P5
+    public async Task A_new_event_after_the_set_clears_asks_again() // P5 (a non-DoNothing answer: DoNothing mutes, see K49.6)
     {
+        _choice = BusyPortChoice.CloseMonitor;
         await Busy("COM3");
         await Clear();
         await Busy("COM3");
@@ -478,5 +479,54 @@ public sealed class BusyPortPrompterSpecTests
     public void BusyPortChoice_has_exactly_the_three_specified_values() // K47
     {
         Assert.Equal(new[] { "CloseMonitor", "FindAnotherPort", "DoNothing" }.Order(), Enum.GetNames<BusyPortChoice>().Order());
+    }
+
+    // ---------- K49.6: mute after Do nothing ----------
+
+    [Fact]
+    public async Task After_DoNothing_a_new_event_does_not_ask_again() // K49.6
+    {
+        _choice = BusyPortChoice.DoNothing;
+        await Busy("COM3");
+        await Clear();
+        await Busy("COM3");
+
+        Assert.Single(_asked);
+    }
+
+    [Fact]
+    public async Task After_DoNothing_the_prompter_asks_again_once_the_feed_reported_connected() // K49.6
+    {
+        _choice = BusyPortChoice.DoNothing;
+        await Busy("COM3");
+        await P.OnBusyPortsChangedAsync(["COM3"], true); // feed connected once
+        await Clear();
+        await Busy("COM3");
+
+        Assert.Equal(2, _asked.Count);
+    }
+
+    [Fact]
+    public async Task After_DoNothing_ResetMute_allows_the_next_event_to_ask() // K49.6
+    {
+        _choice = BusyPortChoice.DoNothing;
+        await Busy("COM3");
+        await Clear();
+        P.ResetMute();
+        await Busy("COM3");
+
+        Assert.Equal(2, _asked.Count);
+    }
+
+    [Fact]
+    public async Task A_non_DoNothing_answer_does_not_mute() // K49.6 only concerns Do nothing
+    {
+        _choice = BusyPortChoice.FindAnotherPort;
+        _found = null;
+        await Busy("COM3");
+        await Clear();
+        await Busy("COM3");
+
+        Assert.Equal(2, _asked.Count);
     }
 }
