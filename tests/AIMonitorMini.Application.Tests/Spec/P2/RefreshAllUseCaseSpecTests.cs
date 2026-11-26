@@ -311,4 +311,74 @@ public sealed class RefreshAllUseCaseSpecTests
         Assert.Equal(["agy"], only.Keys);
         Assert.Equal(0, openai.Calls);
     }
+
+    [Fact]
+    public async Task Token_is_already_cancelled_when_Timed_out_is_returned_for_an_uncooperative_client()
+    {
+        // SPEC K39.1: a single timer; the client's token is cancelled BEFORE "Timed out" is returned.
+        var agy = new P2FakeClient((_, _) => new TaskCompletionSource<ProviderSnapshot>().Task);
+
+        var result = await Run(Create(P2FakeClient.Ok("claude"), P2FakeClient.Ok("openai"), agy));
+
+        // Checked synchronously right after RefreshAsync returned: no waiting, no polling.
+        Assert.Equal("Timed out", result["agy"].Error);
+        Assert.True(agy.ReceivedToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task Stress_every_timed_out_round_has_the_client_token_cancelled_when_it_returns()
+    {
+        const int rounds = 200;
+        var cancelled = 0;
+        var timedOut = 0;
+
+        // SPEC K39.1: 200 rounds x 30 ms, run concurrently to add scheduling jitter.
+        await Task.WhenAll(Enumerable.Range(0, rounds).Select(async _ =>
+        {
+            var never = new P2FakeClient((_, _) => new TaskCompletionSource<ProviderSnapshot>().Task);
+            var useCase = new RefreshAllUseCase(
+                [new ProviderRegistration("agy", "Antigravity", never)],
+                new P2FakeClock(Now),
+                TimeSpan.FromMilliseconds(30));
+
+            var result = await useCase.RefreshAsync(ProviderSnapshotRequest.Default, CancellationToken.None).WaitAsync(Guard);
+
+            if (result["agy"].Error == "Timed out")
+            {
+                Interlocked.Increment(ref timedOut);
+            }
+
+            if (never.ReceivedToken.IsCancellationRequested)
+            {
+                Interlocked.Increment(ref cancelled);
+            }
+        }));
+
+        Assert.Equal(rounds, timedOut);
+        Assert.Equal(rounds, cancelled);
+    }
+
+    [Fact]
+    public async Task Stress_cooperative_hang_is_Timed_out_never_Refresh_failed()
+    {
+        const int rounds = 200;
+        var wrong = 0;
+
+        await Task.WhenAll(Enumerable.Range(0, rounds).Select(async _ =>
+        {
+            var useCase = new RefreshAllUseCase(
+                [new ProviderRegistration("openai", "Codex", P2FakeClient.HangsUntilCancelled())],
+                new P2FakeClock(Now),
+                TimeSpan.FromMilliseconds(30));
+
+            var result = await useCase.RefreshAsync(ProviderSnapshotRequest.Default, CancellationToken.None).WaitAsync(Guard);
+
+            if (result["openai"].Error != "Timed out")
+            {
+                Interlocked.Increment(ref wrong);
+            }
+        }));
+
+        Assert.Equal(0, wrong); // SPEC K39.1 / K11: one timer, so no race that yields "Refresh failed".
+    }
 }

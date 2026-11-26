@@ -143,6 +143,136 @@ public sealed class ProvidersSpecTests : IDisposable
         Assert.False(s.Ok);
     }
 
+    // ---------------- K39.2 Claude client head ----------------
+
+    private sealed class ClaudeReader(Func<ClaudeCredentialReadResult> read) : IClaudeCredentialReader
+    {
+        public Task<ClaudeCredentialReadResult> ReadAsync(string path, IClock clock, CancellationToken cancellationToken) =>
+            Task.FromResult(read());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Claude_missing_or_invalid_credentials_are_Unauthorized(bool invalid)
+    {
+        var reader = new ClaudeReader(() => invalid
+            ? ClaudeCredentialReadResult.Invalid(@"C:\x\.credentials.json")
+            : ClaudeCredentialReadResult.Missing(@"C:\x\.credentials.json"));
+        var client = P2Adapter.CreateClaudeClient(reader);
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        Assert.True(s.Unauthorized); // SPEC K39.2 (2.0 behaviour)
+        Assert.False(s.Ok);
+    }
+
+    [Fact]
+    public void Claude_timeout_beyond_the_supported_maximum_is_rejected()
+    {
+        var reader = new ClaudeReader(() => throw new InvalidOperationException());
+
+        // SPEC K39.2: timeout > MaxSupportedTimeout -> ArgumentOutOfRangeException.
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => P2Adapter.CreateClaudeClient(reader, TimeSpan.FromMilliseconds(uint.MaxValue)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => P2Adapter.CreateClaudeClient(reader, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task Claude_already_cancelled_token_throws_before_reading_credentials()
+    {
+        var read = false;
+        var client = P2Adapter.CreateClaudeClient(new ClaudeReader(() =>
+        {
+            read = true;
+            return ClaudeCredentialReadResult.Missing("p");
+        }));
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.GetSnapshotAsync(ProviderSnapshotRequest.Default, cts.Token));
+        Assert.False(read);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("invalid")]
+    [InlineData("expired")]
+    public async Task Claude_cancel_during_credential_read_throws_instead_of_returning_a_snapshot(string kind)
+    {
+        using var cts = new CancellationTokenSource();
+        var creds = new ClaudeCredentials("tok", P2Adapter.Now.AddDays(-1), null, null);
+        var client = P2Adapter.CreateClaudeClient(new ClaudeReader(() =>
+        {
+            cts.Cancel();
+            return kind switch
+            {
+                "missing" => ClaudeCredentialReadResult.Missing("p"),
+                "invalid" => ClaudeCredentialReadResult.Invalid("p"),
+                _ => ClaudeCredentialReadResult.Expired(creds, "p"),
+            };
+        }));
+
+        // SPEC K39.2: ThrowIfCancellationRequested before each branch.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.GetSnapshotAsync(ProviderSnapshotRequest.Default, cts.Token));
+    }
+
+    // ---------------- K39.6 Codex client nits ----------------
+
+    private sealed class CodexReader(CodexOAuthReadResult result) : ICodexOAuthReader
+    {
+        public Task<CodexOAuthReadResult> ReadAsync(string path, IClock clock, CancellationToken cancellationToken) =>
+            Task.FromResult(result);
+    }
+
+    private static CodexOAuthReadResult CodexFound(string accountId) =>
+        CodexOAuthReadResult.Found(
+            new CodexOAuthCredential("codex-token-FAKE", P2Adapter.Now.AddHours(1), "user@example.com", accountId),
+            @"C:\x\auth.json");
+
+    [Fact]
+    public async Task Codex_signed_in_without_executable_is_configured_and_Connected()
+    {
+        var client = P2Adapter.CreateCodexClient(new CodexReader(CodexFound("acct-1")), () => null, P2Adapter.Now);
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        // SPEC K39.6 (2.0 behaviour); the launcher fake throws if codex were started.
+        Assert.True(s.Configured);
+        Assert.Equal(DetectionState.Connected, s.Detection?.State);
+        AssertCodexTextClean(s);
+    }
+
+    [Fact]
+    public async Task Codex_limited_login_is_not_configured_without_error_and_explains_in_hint()
+    {
+        var client = P2Adapter.CreateCodexClient(
+            new CodexReader(CodexFound(string.Empty)), () => @"C:\FakeCodex\codex.exe", P2Adapter.Now);
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        // SPEC K39.6: Limited -> configured false, no Error, the reason lives in the hint (K1 order (3)/(4)).
+        Assert.False(s.Configured);
+        Assert.Null(s.Error);
+        Assert.Equal(DetectionState.Limited, s.Detection?.State);
+        Assert.False(string.IsNullOrWhiteSpace(FirstNonEmptyReason(s)));
+        AssertCodexTextClean(s);
+    }
+
+    [Fact]
+    public async Task Codex_cancelled_token_throws_before_any_early_return()
+    {
+        var client = P2Adapter.CreateCodexClient(new CodexReader(CodexFound(string.Empty)), () => null, P2Adapter.Now);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        // SPEC K39.6: ThrowIfCancellationRequested before early return.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.GetSnapshotAsync(ProviderSnapshotRequest.Default, cts.Token));
+    }
+
     // ---------------- V3 / V4 ----------------
 
     private sealed class FailingAgyRunner(AgyUsageException ex) : IAgyUsageRunner
