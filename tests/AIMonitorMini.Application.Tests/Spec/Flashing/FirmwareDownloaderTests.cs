@@ -25,7 +25,7 @@ public sealed class FirmwareDownloaderTests : IDisposable
 
     private string Final => Path.Combine(_cache, Asset);
 
-    private static OnlineFirmware Rel(string? digest, long size = 33, string url = "") =>
+    private static OnlineFirmwareRelease Rel(string? digest, long size = 33, string url = "") =>
         FlashApi.Release("v0.3.0", Asset, url.Length == 0 ? Url : url, digest, size);
 
     private static (FakeHandler, HttpClient) Client(Func<HttpRequestMessage, HttpResponseMessage> f)
@@ -100,12 +100,12 @@ public sealed class FirmwareDownloaderTests : IDisposable
     [InlineData("sha256:zzzzd0599f1f820c3d7f9a1e3215d8b4cceba50030d57261e31878d1f6c03667")] // non-hex
     [InlineData("c4acd0599f1f820c3d7f9a1e3215d8b4cceba50030d57261e31878d1f6c03667")] // no prefix
     [InlineData("")]
-    public async Task Malformed_digest_is_rejected_and_nothing_kept(string digest) // SPEC F5: must be sha256:<64 hex>
+    public async Task Malformed_digest_is_rejected_and_nothing_kept(string digest) // SPEC F5 + K24.4: must be sha256:<64 hex>
     {
         var (_, http) = Client(_ => FakeHandler.Bytes(Good));
         var (path, error) = await FlashApi.Download(http, _cache, Rel(digest));
         Assert.Null(path);
-        Assert.False(string.IsNullOrWhiteSpace(error)); // which of the two messages applies is an open question
+        Assert.Contains(FlashApi.NoChecksumText, error); // K24.4
         AssertNoFilesLeft();
     }
 
@@ -126,6 +126,40 @@ public sealed class FirmwareDownloaderTests : IDisposable
         // Declared size lies (small); the stream is larger than 8 MB.
         var (_, http) = Client(_ => FakeHandler.Bytes(big));
         var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash, size: 33));
+        Assert.Null(path);
+        Assert.Equal(FlashApi.TooLargeText, error);
+        AssertNoFilesLeft();
+    }
+
+    // Oracle: head -c 8388608 /dev/zero | sha256sum
+    private const string ZeroMbHash = "2daeb1f36095b44b318410b3f4e8b5d989dcc7bb023d1426c492dab0a3053e74";
+
+    [Fact]
+    public async Task Exactly_8MB_is_accepted() // SPEC K24.2: 8,388,608 bytes equal is OK
+    {
+        var exact = new byte[8_388_608];
+        var (_, http) = Client(_ => FakeHandler.Bytes(exact));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + ZeroMbHash, size: 8_388_608));
+        Assert.Null(error);
+        Assert.Equal(Final, path);
+        Assert.Equal(8_388_608, new FileInfo(Final).Length);
+    }
+
+    [Fact]
+    public async Task Declared_8MB_plus_one_is_refused() // SPEC K24.2
+    {
+        var (_, http) = Client(_ => FakeHandler.Bytes(Good));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash, size: 8_388_609));
+        Assert.Null(path);
+        Assert.Equal(FlashApi.TooLargeText, error);
+        AssertNoFilesLeft();
+    }
+
+    [Fact]
+    public async Task Streamed_8MB_plus_one_is_refused() // SPEC K24.2
+    {
+        var (_, http) = Client(_ => FakeHandler.Bytes(new byte[8_388_609]));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + ZeroMbHash, size: 33));
         Assert.Null(path);
         Assert.Equal(FlashApi.TooLargeText, error);
         AssertNoFilesLeft();

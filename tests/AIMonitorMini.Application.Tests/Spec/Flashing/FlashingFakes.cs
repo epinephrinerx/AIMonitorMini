@@ -5,8 +5,7 @@ using AIMonitorMini.Application.Time;
 
 namespace AIMonitorMini.Application.Tests.Spec.Flashing;
 
-// ASSUMED (not fixed by K21): IDelay, IDisplayFeedControl, EsptoolRunResult/EsptoolRunStatus, IEsptoolRunner.RunAsync signature.
-// Everything that touches those names is confined to this file and FlashApi.cs so alignment is a one-place change.
+// Aligned to WO1's public API (p4-integ). Interface members mirror IDelay, IDisplayFeedControl and IEsptoolRunner.
 
 /// <summary>Virtual time shared by clock, delay and serial fakes. Nothing here waits in real time.</summary>
 internal sealed class Timeline : IClock, IDelay
@@ -75,18 +74,20 @@ internal sealed class FakeFeed(Timeline t) : IDisplayFeedControl
 
 internal sealed class FakeRunner(Timeline t) : IEsptoolRunner
 {
-    public Func<string, (EsptoolRunStatus Status, int ExitCode, string Log)> Script { get; set; } =
-        _ => (EsptoolRunStatus.Completed, 0, "Hash of data verified.");
+    public Func<string, string, EsptoolRunResult> Script { get; set; } =
+        (_, _) => new EsptoolRunResult(0, "Hash of data verified.");
 
-    public List<string> Arguments { get; } = [];
+    public List<(string EsptoolPath, string Port, string Bin)> Calls { get; } = [];
 
-    public Task<EsptoolRunResult> RunAsync(string arguments, IProgress<int>? progress, CancellationToken cancellationToken)
+    public Task<EsptoolRunResult> RunAsync(
+        string esptoolPath, string portName, string binPath, Action<int>? onProgress = null,
+        Action<string>? onLogLine = null, CancellationToken cancellationToken = default)
     {
         t.Log("esptool");
-        Arguments.Add(arguments);
-        var (status, exit, log) = Script(arguments);
+        Calls.Add((esptoolPath, portName, binPath));
+        var result = Script(portName, binPath);
         t.Log("esptool-done");
-        return Task.FromResult(new EsptoolRunResult(status, exit, log));
+        return Task.FromResult(result);
     }
 }
 
