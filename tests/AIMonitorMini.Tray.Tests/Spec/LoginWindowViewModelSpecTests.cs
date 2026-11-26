@@ -282,4 +282,59 @@ public sealed class LoginWindowViewModelSpecTests
         Assert.Single(h.Launcher.Launched);   // SPEC K27.4: SignedIn rows may still Log in
         Assert.Empty(h.Refreshed);            // SPEC K34.3: callback only on a transition to SignedIn
     }
+
+    // ---------- K37.3: callback keyed to the state at click time ----------
+
+    [Fact]
+    public async Task FirstObservationOfSignedIn_ByPlainRefresh_FiresCallbackOnce_AndStopsPolling()
+    {
+        var h = Harness(Status("claude", LoginState.NotSignedIn, "x", ClaudeCmd));
+        await h.RefreshAsync();
+        h.Delay.Hold = new TaskCompletionSource(); // keep the poll loop waiting so a plain refresh is the first observer
+        await h.LogInAsync("claude");
+        var delaysBefore = h.Delay.Requested.Count;
+        Assert.Empty(h.Refreshed);
+
+        h.Provider.Statuses = [Status("claude", LoginState.SignedIn, "ok", ClaudeCmd)];
+        await h.RefreshAsync();                                  // as Activated / the Refresh button would
+        await h.RefreshAsync();                                  // and again: still exactly one callback
+
+        Assert.Equal(["claude"], h.Refreshed);                  // SPEC K37.3
+        var gate = h.Delay.Hold; h.Delay.Hold = null; gate.SetResult();
+        await h.Settle();
+        Assert.Equal(delaysBefore, h.Delay.Requested.Count);    // SPEC K37.3: polling for the row stopped
+        Assert.Equal(["claude"], h.Refreshed);
+    }
+
+    [Fact]
+    public async Task RowAlreadySignedInAtClick_NoCallback_EvenWhenLaterRefreshesSeeSignedIn()
+    {
+        var h = Harness(Status("claude", LoginState.SignedIn, "ok", ClaudeCmd));
+        await h.RefreshAsync();
+        h.Delay.Hold = new TaskCompletionSource();
+        await h.LogInAsync("claude");
+
+        await h.RefreshAsync();
+        await h.RefreshAsync();
+        var gate = h.Delay.Hold; h.Delay.Hold = null; gate.SetResult();
+        await h.Settle();
+
+        Assert.Empty(h.Refreshed); // SPEC K37.3 / K34.3
+    }
+
+    // ---------- K37.2 (VM side): row raises change notifications ----------
+
+    [Fact]
+    public async Task LaunchFails_RowRaisesPropertyChangedForDetail()
+    {
+        var h = Harness(Status("claude", LoginState.NotSignedIn, "orig", ClaudeCmd));
+        await h.RefreshAsync();
+        var changes = h.Watch("claude");
+        h.Launcher.Result = false;
+
+        await h.LogInAsync("claude");
+
+        Assert.Equal("Could not open a terminal.", h.RowOf("claude").Detail); // SPEC K36
+        Assert.Contains(changes, n => n == "Detail" || string.IsNullOrEmpty(n)); // SPEC K37.2: a window bound to the row can re-render
+    }
 }

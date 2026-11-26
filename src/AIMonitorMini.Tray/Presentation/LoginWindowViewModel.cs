@@ -89,6 +89,7 @@ public sealed class LoginWindowViewModel : INotifyPropertyChanged, IDisposable
     private readonly Func<string, Task> _refreshProvider;
     private readonly Dictionary<string, DateTimeOffset> _pollUntil = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _polling = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _awaitingSignIn = new(StringComparer.OrdinalIgnoreCase);
     private readonly CancellationTokenSource _stop = new();
     private bool _refreshing;
     private bool _refreshQueued;
@@ -143,10 +144,14 @@ public sealed class LoginWindowViewModel : INotifyPropertyChanged, IDisposable
             row!.SetLaunchFailure();
             return Task.CompletedTask;
         }
-        _pollUntil[providerId] = _clock.UtcNow.AddMinutes(10);
+        if (row!.State != LoginState.SignedIn)
+        {
+            _awaitingSignIn.Add(providerId);
+            _pollUntil[providerId] = _clock.UtcNow.AddMinutes(10);
+        }
         row!.ActionError = null;
         row.CanLogIn = true;
-        if (_polling.Add(providerId)) _ = PollAsync(providerId);
+        if (_awaitingSignIn.Contains(providerId) && _polling.Add(providerId)) _ = PollAsync(providerId);
         return Task.CompletedTask;
     }
 
@@ -154,19 +159,10 @@ public sealed class LoginWindowViewModel : INotifyPropertyChanged, IDisposable
     {
         try
         {
-            while (!_stop.IsCancellationRequested && _pollUntil.TryGetValue(id, out var until) && _clock.UtcNow < until)
+            while (!_stop.IsCancellationRequested && _awaitingSignIn.Contains(id) && _pollUntil.TryGetValue(id, out var until) && _clock.UtcNow < until)
             {
                 await _delay.DelayAsync(TimeSpan.FromSeconds(5), _stop.Token);
-                var before = Statuses.FirstOrDefault(x => string.Equals(x.ProviderId, id, StringComparison.OrdinalIgnoreCase))?.State;
                 await RefreshAsync();
-                var row = Statuses.FirstOrDefault(x => string.Equals(x.ProviderId, id, StringComparison.OrdinalIgnoreCase));
-                if (before != LoginState.SignedIn && row?.State == LoginState.SignedIn)
-                {
-                    _pollUntil.Remove(id);
-                    row.CanLogIn = true;
-                    await _refreshProvider(id);
-                    return;
-                }
             }
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
@@ -194,10 +190,21 @@ public sealed class LoginWindowViewModel : INotifyPropertyChanged, IDisposable
             }
             else
                 Statuses.Add(new(status, status.LoginCommand is not null));
+            if (status.State == LoginState.SignedIn && _awaitingSignIn.Remove(status.ProviderId))
+            {
+                _pollUntil.Remove(status.ProviderId);
+                _ = RefreshAfterSignInAsync(status.ProviderId);
+            }
         }
         for (var index = Statuses.Count - 1; index >= 0; index--)
             if (!updated.Contains(Statuses[index].ProviderId)) Statuses.RemoveAt(index);
         PropertyChanged?.Invoke(this, new(nameof(Statuses)));
+    }
+
+    private async Task RefreshAfterSignInAsync(string providerId)
+    {
+        try { await _refreshProvider(providerId); }
+        catch { }
     }
 
     public void Dispose()

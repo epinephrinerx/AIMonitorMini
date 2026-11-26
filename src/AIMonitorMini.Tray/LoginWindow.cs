@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Controls;
 using AIMonitorMini.Tray.Presentation;
@@ -25,12 +26,31 @@ internal sealed class LoginWindow : Window
         root.Children.Add(_rows);
         Content = root;
         _viewModel.PropertyChanged += ViewModelChanged;
+        _viewModel.Statuses.CollectionChanged += StatusesChanged;
         Activated += async (_, _) => await _viewModel.RefreshAsync();
-        Closed += (_, _) => { _viewModel.PropertyChanged -= ViewModelChanged; _viewModel.Dispose(); };
+        Closed += (_, _) =>
+        {
+            _viewModel.PropertyChanged -= ViewModelChanged;
+            _viewModel.Statuses.CollectionChanged -= StatusesChanged;
+            foreach (var row in _viewModel.Statuses) row.PropertyChanged -= RowChanged;
+            _viewModel.Dispose();
+        };
+        foreach (var row in _viewModel.Statuses) row.PropertyChanged += RowChanged;
         RenderRows();
     }
 
     private void ViewModelChanged(object? sender, PropertyChangedEventArgs e) => RenderRows();
+
+    private void RowChanged(object? sender, PropertyChangedEventArgs e) => RenderRows();
+
+    private void StatusesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.OldItems is not null)
+            foreach (LoginStatusRowViewModel row in e.OldItems) row.PropertyChanged -= RowChanged;
+        if (e.NewItems is not null)
+            foreach (LoginStatusRowViewModel row in e.NewItems) row.PropertyChanged += RowChanged;
+        RenderRows();
+    }
 
     private void RenderRows()
     {
