@@ -231,8 +231,11 @@ public sealed class JsonSettingsStoreSpecTests : IDisposable
         // D5: "UTF-8, camelCase".
         new JsonSettingsStore(FilePath).Save(new MiniSettings
         {
-            RefreshIntervalSeconds = 300, DisplayPort = "COM3", StartWithWindows = true,
-            LastFlashedFirmware = "v0.2.0", LoginPromptShown = true,
+            RefreshIntervalSeconds = 300,
+            DisplayPort = "COM3",
+            StartWithWindows = true,
+            LastFlashedFirmware = "v0.2.0",
+            LoginPromptShown = true,
         });
 
         using var doc = JsonDocument.Parse(File.ReadAllBytes(FilePath)); // throws if not valid UTF-8 JSON
