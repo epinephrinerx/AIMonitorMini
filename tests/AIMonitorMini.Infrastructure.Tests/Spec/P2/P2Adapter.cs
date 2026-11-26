@@ -7,12 +7,12 @@ using AIMonitorMini.Infrastructure.Login;
 using AIMonitorMini.Infrastructure.Providers.Agy;
 using AIMonitorMini.Infrastructure.Providers.Claude;
 using AIMonitorMini.Infrastructure.Providers.OpenAi;
+using AIMonitorMini.Infrastructure.Providers.OpenAI;
 
 namespace AIMonitorMini.Infrastructure.Tests.Spec.P2;
 
 /// <summary>
-/// THE ONLY FILE that touches API names/signatures not fixed by SPEC K25. Everything marked ASSUMED below must be
-/// aligned with the real code after merge; the tests themselves only use this adapter.
+/// The only file that touches constructor signatures not fixed by SPEC K25/K27 (aligned with WO2 code).
 /// </summary>
 internal static class P2Adapter
 {
@@ -35,17 +35,18 @@ internal static class P2Adapter
         }
     }
 
-    // ASSUMED: LoginStatusProvider(IClock, IClaudeCredentialReader, ICodexOAuthReader, string userProfileDirectory,
-    //          IEnumerable<string> pathDirectories, string? localAppData, Func<string,bool> fileExists)
-    // and it implements ILoginStatusProvider.
     public static ILoginStatusProvider CreateLoginProvider(
         Env env, IClaudeCredentialReader claude, ICodexOAuthReader codex)
         => new LoginStatusProvider(
-            new FakeClock(Now), claude, codex, UserProfile, env.PathDirectories.ToArray(),
-            @"C:\FakeUser\AppData\Local", env.Files.Contains);
+            UserProfile,
+            new FakeClock(Now),
+            pathLookup: () => string.Join(Path.PathSeparator, env.PathDirectories),
+            fileExists: env.Files.Contains,
+            claudeCredentialReader: claude,
+            codexOAuthReader: codex,
+            codexExecutableLookup: () => env.PathDirectories
+                .Select(d => Path.Combine(d, "codex.exe")).FirstOrDefault(env.Files.Contains));
 
-    // ASSUMED: GetStatusesAsync returns either IReadOnlyList<LoginStatus>/IEnumerable<LoginStatus> or a dictionary
-    // keyed by provider id; both are accepted.
     public static async Task<IReadOnlyDictionary<string, LoginStatus>> GetAll(
         ILoginStatusProvider provider, IReadOnlyDictionary<string, ProviderSnapshot>? latest = null)
     {
@@ -58,22 +59,21 @@ internal static class P2Adapter
         };
     }
 
-    // ASSUMED: ConsoleLoginLauncher(Action<ProcessStartInfo> start) - production starts Process; a throwing
-    // delegate means "start failed". Implements ILoginLauncher.
-    public static ILoginLauncher CreateLauncher(Action<ProcessStartInfo> start) => new ConsoleLoginLauncher(start);
+    public static ILoginLauncher CreateLauncher(Action<ProcessStartInfo> start) =>
+        new ConsoleLoginLauncher(info =>
+        {
+            start(info);
+            return true;
+        });
 
-    // ASSUMED: ClaudeLiveQuotaClient(HttpClient, string? claudeConfigDirOverride, string userProfileDirectory,
-    //          IClock, IClaudeCredentialReader?) - 2.0 ctor minus transcript/history/admin parameters.
     public static IProviderQuotaClient CreateClaudeClient(IClaudeCredentialReader reader) =>
         new ClaudeLiveQuotaClient(
             new HttpClient(new ThrowingHandler()), null, UserProfile, new FakeClock(Now), reader);
 
-    // ASSUMED: OpenAiLiveQuotaClient(string userProfileDirectory, IClock, string? codexHomeOverride,
-    //          ICodexAppServerLauncher? launcher) - 2.0 ctor minus HttpClient/admin/budget/env-reader parameters.
     public static IProviderQuotaClient CreateCodexClient(string codexHome, DateTimeOffset now) =>
-        new OpenAiLiveQuotaClient(codexHome, new FakeClock(now), codexHome, new ThrowingLauncher());
+        new OpenAiLiveQuotaClient(
+            new FakeClock(now), codexHome, null, new ThrowingLauncher(), () => @"C:\FakeCodex\codex.exe");
 
-    // ASSUMED: AgyQuotaClient(IAgyUsageRunner, IClock) unchanged (V3), runner throws AgyUsageException.
     public static IProviderQuotaClient CreateAgyClient(IAgyUsageRunner runner) =>
         new AgyQuotaClient(runner, new FakeClock(Now));
 
@@ -88,10 +88,9 @@ internal static class P2Adapter
             throw new InvalidOperationException("Network must not be used in this test.");
     }
 
-    // ASSUMED: ICodexAppServerLauncher.RunAsync(OpenAiCredential, CancellationToken) (2.0 had an includeHistory flag).
     private sealed class ThrowingLauncher : ICodexAppServerLauncher
     {
-        public Task<CodexAppServerResult> RunAsync(OpenAiCredential credential, CancellationToken cancellationToken) =>
+        public Task<CodexAppServerResult> RunAsync(OpenAiCredential credential, bool includeHistory, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("codex must never be launched in tests.");
     }
 }

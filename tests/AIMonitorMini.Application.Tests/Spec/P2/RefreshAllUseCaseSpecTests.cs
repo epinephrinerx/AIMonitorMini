@@ -29,7 +29,8 @@ public sealed class RefreshAllUseCaseSpecTests
     private static async Task<IReadOnlyDictionary<string, ProviderSnapshot>> Run(RefreshAllUseCase useCase)
     {
         using var cts = new CancellationTokenSource(Guard);
-        return await useCase.RefreshAsync(ProviderSnapshotRequest.Default, cts.Token);
+        // WaitAsync: a use case that never returns (hung client awaited forever) must fail the test, not hang it.
+        return await useCase.RefreshAsync(ProviderSnapshotRequest.Default, cts.Token).WaitAsync(Guard);
     }
 
     [Fact]
@@ -255,7 +256,7 @@ public sealed class RefreshAllUseCaseSpecTests
         var claude = P2FakeClient.Ok("claude");
         var openai = P2FakeClient.Ok("openai");
         var agy = P2FakeClient.Ok("agy");
-        var request = new ProviderSnapshotRequest(["agy"], "claude");
+        var request = new ProviderSnapshotRequest();
         var useCase = Create(claude, openai, agy);
 
         await useCase.RefreshAsync(request, CancellationToken.None);

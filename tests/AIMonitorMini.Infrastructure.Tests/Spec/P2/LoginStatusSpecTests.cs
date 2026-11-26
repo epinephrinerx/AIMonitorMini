@@ -2,7 +2,7 @@ using AIMonitorMini.Application.Login;
 using AIMonitorMini.Application.Time;
 using AIMonitorMini.Domain;
 using AIMonitorMini.Infrastructure.Providers.Claude;
-using AIMonitorMini.Infrastructure.Providers.OpenAi;
+using AIMonitorMini.Infrastructure.Providers.OpenAI;
 
 namespace AIMonitorMini.Infrastructure.Tests.Spec.P2;
 
