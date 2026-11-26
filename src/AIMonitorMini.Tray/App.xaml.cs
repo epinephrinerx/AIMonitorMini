@@ -94,8 +94,8 @@ public partial class App : System.Windows.Application
                 () => _feed?.RetryNow(),
                 () => _feed?.State == DisplayFeedState.Connected,
                 () => _flash?.IsSuspended == true);
-            _feed.BusyPortsChanged += (_, args) => _ = Dispatcher.BeginInvoke(async () => await _busyPortPrompter.OnBusyPortsChangedAsync(args.Ports));
-            _feed.ConnectAttemptCompleted += (_, _) => _ = Dispatcher.BeginInvoke(async () => await _busyPortPrompter.OnBusyPortsChangedAsync(_feed.BusyPorts));
+            _feed.BusyPortsChanged += (_, args) => _ = Dispatcher.BeginInvoke(async () => await _busyPortPrompter.OnBusyPortsChangedAsync(args.Ports, _feed?.State == DisplayFeedState.Connected));
+            _feed.ConnectAttemptCompleted += (_, _) => _ = Dispatcher.BeginInvoke(async () => await _busyPortPrompter.OnBusyPortsChangedAsync(_feed.BusyPorts, _feed.State == DisplayFeedState.Connected));
             _http = new HttpClient();
             var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var claude = new ClaudeLiveQuotaClient(_http, null, profile, clock);
@@ -266,7 +266,7 @@ public partial class App : System.Windows.Application
         var buttons = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
         var result = BusyPortChoice.DoNothing;
         void Add(string text, BusyPortChoice value) { var button = new System.Windows.Controls.Button { Content = text, Margin = new Thickness(4, 0, 0, 0), Padding = new Thickness(8, 4, 8, 4), MinWidth = 90 }; button.Click += (_, _) => { result = value; window.Close(); }; buttons.Children.Add(button); }
-        Add(first, BusyPortChoice.CloseMonitor); Add(second, BusyPortChoice.FindAnotherPort); Add(third, string.Equals(third, "Cancel", StringComparison.Ordinal) ? BusyPortChoice.Cancel : BusyPortChoice.DoNothing);
+        Add(first, BusyPortChoice.CloseMonitor); Add(second, BusyPortChoice.FindAnotherPort); Add(third, BusyPortChoice.DoNothing);
         root.Children.Add(buttons); window.Content = root; window.ShowDialog(); return result;
     }
     private static bool ShowForceCloseDialog()
