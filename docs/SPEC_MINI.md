@@ -309,3 +309,84 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   บรรทัดคำสั่ง = `cmd.exe` + argument string `/k ""<exe>" <args คั่นด้วยช่องว่าง>"` · start ล้ม → false · UI เมื่อ false:
   Detail ของแถวนั้นเป็น `Could not open a terminal.` และไม่เริ่มการตรวจทุก 5 s · ห้าม crash
 - **K17 (nit):** อ้างอิงช่วงบรรทัด 622–692 แล้วใน D3
+
+## 8. คำตัดสินต่อคำถาม Test Author P1 (2026-11-26)
+
+- **K18 API ของ P1** (Q1–Q6, Q11, Q12):
+  - namespace: `AIMonitorMini.Application.Display` (`DisplayFeed`, `DisplayReading`, `DisplayWindow`, `ReadingsBuilder`, `DisplayFrame`) ·
+    `AIMonitorMini.Application.Settings` (`MiniSettings`, `ISettingsStore`) · `AIMonitorMini.Infrastructure.Settings` (`JsonSettingsStore`) ·
+    `AIMonitorMini.Infrastructure.Windows` (registrar, mutex) · `AIMonitorMini.Application.Providers` (`ProviderSnapshotRequest`)
+  - `DisplayFrame` เป็น `public` · ทุก src project ประกาศ `InternalsVisibleTo` ให้ test project ของตัวเอง
+  - `SuspendAsync(ct)`: เพิ่ม depth ก่อน แล้วถ้า `ct` ถูก cancel อยู่แล้ว → throw `OperationCanceledException` (depth ยังนับ, feed ยังหยุด) ·
+    ไม่งั้นปิดพอร์ตภายในการเรียกนั้นเลย (ใต้ lock) แล้วคืน task ที่จบแล้ว · Dispose ระหว่าง suspend ไม่ throw
+  - `ISettingsStore`: `MiniSettings Load()` · `bool Save(MiniSettings)` — คืน false เมื่อเขียนไม่ได้ ไม่ throw (K7) ·
+    `JsonSettingsStore(string filePath)` + constructor เปล่าที่ใช้ `%APPDATA%\AIMonitorMini\settings.json` · `Save` สร้างโฟลเดอร์ที่ขาด ·
+    save สำเร็จต้องไม่เหลือไฟล์ชั่วคราวข้างไฟล์จริง
+  - `MiniSettings` เป็น `sealed record` ที่ใช้ `init` properties และเทียบค่าแบบ value equality
+  - `NamedMutexSingleInstance`: constructor เปล่าใช้ชื่อคงที่ · `public const string MutexName = @"Local\AIMonitorMini.SingleInstance"`
+  - registrar: `public const string ValueName = "AIMonitorMini"` · การทดสอบค่า `--tray` อยู่ใน P3
+- **K19 กติกาย่อย** (Q7–Q10): control char แต่ละตัวแทนด้วยช่องว่างหนึ่งตัว ไม่ยุบรวม (`"a\r\nb"` → `"a  b"`) ·
+  `Kind == "session"` เทียบแบบ ordinal ตรงตัวตาม 2.0 ส่วน Subtitle ไม่สนตัวพิมพ์ · heartbeat 30 s (ไม่เกิน 60 s ตาม requirement) ·
+  `DisplayPort` trim ก่อน แล้วต้องตรงทั้งสตริงด้วย `^COM[1-9][0-9]{0,2}\z` (ไม่สนตัวพิมพ์)
+
+- **K20 ปรับ K18 ให้ตรงพฤติกรรมที่ port จาก 2.0 (หลังตรวจโค้ด P1 รอบแรก):**
+  - `SuspendAsync` ไม่ต้องปิดพอร์ตภายในการเรียกนั้น — task จบเมื่อ loop ของ feed ปิดพอร์ตจริงแล้ว (ปลุก loop ทันที) ·
+    `ct` ถูก cancel ระหว่างรอ → task เป็น canceled (depth ยังนับ) · feed ที่ Off อยู่แล้วหรือ disposed → จบทันที
+  - ชื่อ mutex ใช้รูปแบบเดิมของ 2.0 ด้วย appId `AIMonitorMini`: `Local\AIMonitorMini_<12 hex ของ SHA-256(appId_SID)>` (แทน §2.3) ·
+    ตรวจผ่าน property `MutexName` ของ instance ที่สร้างด้วย constructor เปล่า (ขึ้นต้นด้วย `Local\AIMonitorMini_`)
+  - registrar ใช้ `public const string DefaultValueName = "AIMonitorMini"` และ property `ValueName` (แทน const `ValueName`)
+
+## 9. API ของ P4 (Coding Owner, 2026-11-26)
+
+- **K21** namespace `AIMonitorMini.Application.Flashing`: `IBoardPortFinder` · `record BoardPort(string PortName, string Description, bool IsLikelyBoard)` ·
+  `BoardPortClassifier` (ล้วน ไม่แตะ WMI: รับข้อมูล PnP ดิบ → รายการ `BoardPort` เรียงตามเลขพอร์ต, พอร์ตเริ่มต้น, คำเตือนบอร์ดหลายตัว ตาม F1/K13) ·
+  `IEsptoolRunner` · `EsptoolArguments.Build(port, binPath)` (ลำดับตาม F2) · `EsptoolProgress.TryParse(line, out int percent)` ·
+  `enum FlashResult { Succeeded, FlashedNoReply, PortBusy, Failed, TimedOut }` พร้อมข้อความตาม K14 · `FirmwareFlasher` (F3/K5) ·
+  `FirmwareCatalog` (F4/K15 รับ `HttpClient` จากภายนอก) · `FirmwareDownloader` (F5/K15 รับโฟลเดอร์ปลายทางจากภายนอก) ·
+  เวลา 5 s / 15 s / 1 s / 180 s ต้องจำลองได้ในเทสต์ (ผ่าน `IClock`/ตัวหน่วงที่ inject ได้) · ชื่อ member ที่ไม่ได้ระบุ ให้ WO1 เลือกแล้วรายงาน
+  ใน handoff — Test Author เขียนตาม spec แล้วปรับชื่อให้ compile ได้ภายหลัง
+- Tray: `FlashWindowHost.ShowOrActivate(...)` (เปิดครั้งเดียว ถ้าเปิดอยู่ให้ `Activate()`) · เมนูและ `--flash` เป็นของ P3
+- `LICENSE` ของ Mini = GPL-3.0 (คัดลอกจาก 2.0 เพราะ Mini port โค้ด GPL-3.0 ของ 2.0)
+
+## 10. คำตัดสินต่อ Reviewer1 P1 (2026-11-26)
+
+- **K22**
+  1. `SuspendAsync` ห้ามจบก่อนที่พอร์ตจะปิดจริงและ loop จะไม่เปิดพอร์ตอีก: การ "Off อยู่แล้ว → จบทันที" (K20) ใช้ได้เฉพาะเมื่อไม่มี `Step` กำลังทำงาน
+     (หรือ Step ที่กำลังทำงานจะตรวจ depth ซ้ำภายใต้ lock ก่อนเปิดพอร์ต และปิดเองถ้าถูก suspend ระหว่างทาง) · `_connection` อ่าน/เขียนภายใต้ lock เดียวกัน ·
+     เส้นทางนี้ต้องปลุก loop (`Wake()`) ด้วย
+  2. `Resume` ที่ทำให้ depth เป็น 0 → waiter ที่ค้างอยู่ทุกตัวจบแบบสำเร็จ · waiter ที่ถูก cancel ต้องถูกเอาออกจากรายการทันที
+  3. `Status` ใช้กฎของ 2.0 ตรงตัว (`Error is not null` → `Error`) · ลำดับ `Detail` ของ K1 ข้ามค่าที่เป็น null/ว่าง/ช่องว่างล้วน
+  4. `refreshIntervalSeconds` ที่เป็นตัวเลข JSON ใด ๆ (รวมทศนิยมและเกิน int) → ตัดทศนิยมทิ้งแล้ว clamp 30..86400 · ไม่ใช่ตัวเลข → 180
+  5. หัวไฟล์ `// Ported from AIMonitor 2.0 <path>` ต้องเป็น path จริงของ 2.0 (`src/AIMonitor.*`, `tests/AIMonitor.TestSupport/*`)
+  6. ปรับ K5 ข้อ 1: รอ `SuspendAsync` ได้ **15 s** (แทน 5 s) เพราะ probe ของ feed ใช้ได้ถึง 6 × 1.5 s ต่อพอร์ต
+
+## 11. คำตัดสินต่อ Reviewer2 P1 (2026-11-26)
+
+- **K23**
+  1. (blocker 1) = K22 ข้อ 1
+  2. (blocker 2) หลัง `Dispose()` คืนค่า ห้ามมี connection ใดเปิดอยู่หรือถูกเปิดภายหลัง: probe/`TryConnect` ต้องตรวจ `_disposed` และ suspend depth ภายใต้ lock
+     ก่อน assign `_connection` — ถ้า disposed หรือ suspended ให้ปิด candidate ทันทีและไม่เปลี่ยน state เป็น `Connected` · waiter ของ `SuspendAsync` จบเมื่อไม่มี
+     connection เหลือจริงเท่านั้น (หรือเมื่อ Dispose จบแล้ว) · การรอ loop ใน Dispose เกินเวลาได้ แต่ connection ที่เกิดทีหลังต้องถูกปิดโดย step นั้นเอง
+  3. (should-fix 3) `JsonSettingsStore` ไม่มี logger — ผู้เรียก (P3, T8 log) เป็นผู้ log เมื่อ `Save` คืน false · P1 ไม่ต้องแก้
+
+## 12. คำตัดสินต่อคำถาม Test Author P4 (2026-11-26)
+
+- **K24**
+  1. `BoardPortClassifier` ตัดพอร์ต `BTHENUM` ออกจากรายการที่คืน · `Description` = ชื่อ PnP ที่ตัด ` (COMn)` ท้ายออก
+  2. 8 MB = 8,388,608 ไบต์ · เท่ากับพอดีรับได้ · มากกว่าปฏิเสธ
+  3. release ที่ `prerelease=true` หรือ `browser_download_url` ไม่อยู่ใต้ prefix ของ K6 → `Latest release has no firmware file` (catalog ตรวจด้วย ไม่ใช่แค่ downloader)
+  4. `digest` ที่ไม่อยู่ในรูป `sha256:<64 hex>` → `Release has no checksum; not flashing`
+  5. `LastFlashedFirmware` เก็บรูป tag เช่น `v0.2.0`
+  6. ตรวจว่ามี esptool ก่อน suspend — ไม่มี → `Failed` (K14) โดยไม่เรียก `SuspendAsync`/`Resume`
+  7. progress ที่เกิน 100 → 100
+  8. ไม่มีปุ่มยกเลิกการ flash ใน v1 · `ct` ของ `FlashAsync` ใช้ตอนปิดแอปเท่านั้น: ถูก cancel → kill esptool, `Resume()`, แล้ว throw `OperationCanceledException`
+  9. ย้ำ K22 ข้อ 6: รอ `SuspendAsync` ได้ **15 s** (ไม่ใช่ 5 s)
+
+## 13. API ของ P2 (Coding Owner, 2026-11-26)
+
+- **K25** `AIMonitorMini.Application.Providers.RefreshAllUseCase(IEnumerable<IProviderQuotaClient>, IClock[, TimeSpan perClientTimeout = 60 s])` ·
+  `Task<IReadOnlyDictionary<string, ProviderSnapshot>> RefreshAsync(ProviderSnapshotRequest, CancellationToken)` ·
+  `AIMonitorMini.Application.Login`: `LoginState`, `LoginCommand`, `LoginStatus` (ตาม V6), `ILoginStatusProvider.GetStatusesAsync(IReadOnlyDictionary<string, ProviderSnapshot>? latest, CancellationToken)`,
+  `ILoginLauncher.TryLaunch(LoginCommand)`, `LoginCommandLine.Build(LoginCommand)` (คืน argument string ของ `cmd.exe` ตาม K16 หรือ null เมื่อไม่ผ่าน) ·
+  Infrastructure: `AIMonitorMini.Infrastructure.Providers.{Claude,OpenAi,Agy}`, `AIMonitorMini.Infrastructure.Login` (`LoginStatusProvider`, `ConsoleLoginLauncher`) ·
+  การหาไฟล์ executable/PATH/env ต้อง inject ได้ · ชื่อ member ที่ไม่ได้ระบุ WO2 เลือกแล้วรายงาน
