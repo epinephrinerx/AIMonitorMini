@@ -1,134 +1,116 @@
 # Testing
 
-เอกสารนี้เป็นแหล่งข้อมูลหลักสำหรับวิธีตรวจสอบ `AIMonitor Mini` แทนคำสั่งตัวอย่างทั้งหมดด้วยคำสั่งจริงก่อนใช้งาน
+เอกสารนี้เป็นแหล่งข้อมูลหลักสำหรับวิธีตรวจสอบ `AIMonitor Mini`
 
 ## 1. Quick start
 
-```sh
-[INSTALL_COMMAND]
-[FAST_TEST_COMMAND]
-[LINT_COMMAND]
-[TYPECHECK_COMMAND]
-[BUILD_COMMAND]
+```powershell
+dotnet restore AIMonitorMini.sln
+dotnet build AIMonitorMini.sln -warnaserror          # G8: 0 warning (TreatWarningsAsErrors เปิดใน Directory.Build.props)
+dotnet test AIMonitorMini.sln --no-build             # G8: ทุกชุดต้องผ่าน
+dotnet format AIMonitorMini.sln --verify-no-changes  # G8: ไม่มีส่วนต่างของ format
 ```
 
 ข้อกำหนดเบื้องต้น:
 
-- Runtime: `.NET 10 สำหรับ Windows Desktop`
+- Runtime: `.NET 10 สำหรับ Windows Desktop` (SDK ตาม `global.json`)
 - Package manager: `NuGet ผ่าน dotnet CLI`
-- Services ที่ต้องใช้: `[DATABASE/CACHE/NONE]`
-- ตัวแปร environment: ดู `.env.example`; ห้ามใช้ production credentials
+- Services ที่ต้องใช้: ไม่มี (เทสต์ไม่ใช้ network จริง ไม่เปิด COM port จริง ไม่รัน esptool จริง)
+- ห้ามใช้ credential จริง และห้ามอ่าน/เขียน `~/.claude`, `~/.codex`, โฟลเดอร์ AGY, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`
+
+Agent ใน sandbox (Codex) ที่เขียน `%APPDATA%` หรือ compiler server ไม่ได้ ใช้สูตรใน `artifacts/handoff/codex-build-recipe.txt`
+(NuGet config แบบ offline ใน `.sandbox/` + `-nodeReuse:false -p:UseSharedCompilation=false`)
 
 ## 2. Test levels
 
 | Level | Purpose | Location | Command |
 |---|---|---|---|
-| Unit | business logic แบบ isolated | `[PATH]` | `[COMMAND]` |
-| Integration | database, filesystem หรือ adapter contracts | `[PATH]` | `[COMMAND]` |
-| Contract/API | request/response และ compatibility | `[PATH]` | `[COMMAND]` |
-| End-to-end | critical user journeys | `[PATH]` | `[COMMAND]` |
-| Smoke | ตรวจระบบหลัง build/deploy | `[PATH]` | `[COMMAND]` |
+| Unit (Domain) | readings, countdown, trimming | `tests/AIMonitorMini.Domain.Tests` | `dotnet test tests/AIMonitorMini.Domain.Tests` |
+| Unit (Application) | DisplayFeed, RefreshAll, LoginCommandLine, Flashing (fake port/clock/delay) | `tests/AIMonitorMini.Application.Tests` | `dotnet test tests/AIMonitorMini.Application.Tests` |
+| Integration (Infrastructure) | settings JSON, FileLog, provider clients กับ fake HTTP/process, esptool runner กับ `.bat` ปลอม, build artefacts (`pins.json`, `.iss`, `build_installer.ps1` ผ่าน PowerShell AST) | `tests/AIMonitorMini.Infrastructure.Tests` | `dotnet test tests/AIMonitorMini.Infrastructure.Tests` |
+| Presentation (Tray) | view model ของหน้า Login, เมนู, tooltip, countdown, startup args | `tests/AIMonitorMini.Tray.Tests` | `dotnet test tests/AIMonitorMini.Tray.Tests` |
+| Ported 2.0 | เทสต์ของโค้ดที่ port จาก AIMonitor 2.0 (K30.9) | `tests/AIMonitorMini.Infrastructure.Tests/Ported/` | `dotnet test tests/AIMonitorMini.Infrastructure.Tests --filter FullyQualifiedName~Ported` |
+| End-to-end / Smoke | ติดตั้ง, ต่อจอจริง, flash บอร์ดจริง | — | manual (§8) |
+
+เทสต์ที่ Test Author เขียนจาก spec อยู่ใต้ `tests/**/Spec/**` (Writing Owner ห้ามแก้)
 
 ## 3. เลือกชุดตรวจสอบตามการเปลี่ยนแปลง
 
 | Change | Required checks |
 |---|---|
-| Docs/comments only | formatting/link check ถ้ามี |
-| Local logic | targeted unit tests + lint/type-check ที่เกี่ยวข้อง |
-| Public API | unit + integration/contract + compatibility checks |
-| Database/schema | migration test + integration + rollback/forward-fix validation |
-| Authentication/security | negative tests + authorization boundary tests + relevant integration tests |
-| UI behavior | component tests + critical E2E + visual/accessibility check ตามความเสี่ยง |
-| Dependency/config/build | build + smoke + affected test suites |
-| Shared/core code | affected tests แล้วตามด้วย full suite |
+| Docs/comments only | ไม่ต้องรันเทสต์ |
+| Domain / Application logic | เทสต์ของ project นั้น แล้วตามด้วย G8 ครบ |
+| Provider / Login (Infrastructure) | Infrastructure.Tests ทั้ง `Spec/P2` และ `Ported` + Application.Tests |
+| Tray / UI | Tray.Tests + manual checklist ที่เกี่ยวข้อง (§8) |
+| Flashing / installer / build script | Application `Spec/Flashing` + Infrastructure `Spec/Build`, `Spec/Flashing` + parse `build_installer.ps1` |
+| Shared / core code | G8 ครบทุก project |
 
 ## 4. Test design rules
 
 - Test observable behavior ไม่ผูกกับ implementation detail โดยไม่จำเป็น
 - ทุก bug fix ควรมี regression test ที่ fail ก่อน fix และ pass หลัง fix
 - ครอบคลุม happy path, boundary, invalid input และ failure path ที่สำคัญ
-- Tests ต้อง deterministic และทำซ้ำได้
-- ห้ามพึ่งลำดับการรัน เวลาจริง network จริง หรือ shared mutable state หากหลีกเลี่ยงได้
-- ใช้ fake clock, seeded random และ controlled fixtures เมื่อต้องทดสอบเวลา/ความสุ่ม
-- Mock เฉพาะ system boundary; อย่า mock logic ที่กำลังทดสอบ
-- Test name อธิบายเงื่อนไขและผลลัพธ์ที่คาดหวัง
+- Tests ต้อง deterministic — เวลาใช้ `IClock` / `IDelay` (`AIMonitorMini.Application.Time`) ปลอม ไม่รอเวลาจริง
+- ห้ามพึ่ง network จริง, COM port จริง, esptool จริง หรือ home folder จริง
+- Mock เฉพาะ system boundary (HTTP handler, serial port, process runner, file system path)
+- เทสต์ที่ port จาก 2.0 ห้ามแก้ assertion ของพฤติกรรมที่ยังคงอยู่ (K39.2); ตัดได้เฉพาะเคสของฟีเจอร์ที่ตัดออก
 
 ## 5. Test data and isolation
 
-- ใช้ synthetic data; ห้ามใช้ข้อมูลลูกค้าจริง
-- แต่ละ test ต้องสร้างและล้างข้อมูลของตนเอง
-- Local test database: `[STRATEGY]`
-- Fixture factories: `[PATH]`
-- Reset command: `[COMMAND]`
-- Tests ที่ destructive ต้องทำงานเฉพาะใน disposable environment และมี guard ป้องกัน production
+- ใช้ synthetic data เท่านั้น (token, account, อีเมลปลอม)
+- แต่ละ test สร้างไฟล์ใน temp directory ของตัวเองและลบเมื่อจบ
+- เทสต์ที่แก้ environment variable (เช่น `LOCALAPPDATA`, `PATH`) อยู่ใน xunit collection แบบ non-parallel และคืนค่าเดิมตอน dispose
+- ไม่มี database
 
 ## 6. Coverage policy
 
-- Coverage เป็นสัญญาณ ไม่ใช่เป้าหมายเพียงอย่างเดียว
-- Minimum project threshold: `[PERCENT_OR_N/A]`
-- โค้ดใหม่/เปลี่ยนต้องครอบคลุม decision paths ที่มีความเสี่ยง
-- ห้ามเพิ่ม meaningless assertions เพื่อให้ตัวเลขผ่าน
-- รายงานส่วนที่ไม่ทดสอบพร้อมเหตุผลและ risk mitigation
+- ไม่มี threshold เป็นตัวเลข ใช้ Inspector ขั้น B (mutation ด้วยมือ ≥ 12 ตัวต่อเฟส) เป็นตัวชี้วัดคุณภาพเทสต์
+- ส่วนที่ทดสอบอัตโนมัติไม่ได้ (WPF window, การต่อจอจริง, flash จริง) ต้องอยู่ใน manual checklist
 
-## 7. CI quality gates
+## 7. Quality gates (G8)
 
-Pull request ต้องผ่าน:
+ก่อนรวม branch เข้า `main` ต้องผ่าน:
 
-1. Format/lint
-2. Type-check หรือ static analysis
-3. Unit tests
-4. Required integration/contract tests
-5. Build/package validation
-6. Security/license checks ตามที่โครงการกำหนด
+1. `dotnet build AIMonitorMini.sln -warnaserror` — 0 warning
+2. `dotnet test AIMonitorMini.sln --no-build` — 0 failed
+3. `dotnet format AIMonitorMini.sln --verify-no-changes`
+4. Inspector ขั้น B + Reviewer1 + Reviewer2 ไม่มี blocker ค้าง (`docs/AI_WORKFLOW.md` §5.8)
 
-CI configuration: `[PATH_OR_URL]`
+CI configuration: ยังไม่มี (repo เป็น local) — รัน G8 ด้วยมือ
 
-Flaky test ห้าม rerun จนเขียวแล้วละเลย ให้เก็บหลักฐาน เปิด issue และ quarantine เฉพาะเมื่อมีเจ้าของกับวันติดตามชัดเจน
+Flaky test ห้าม rerun จนเขียวแล้วละเลย ให้เก็บหลักฐานและส่ง Coding Owner ตัดสิน (ตัวอย่าง: K28, K39.1)
 
 ## 8. Manual verification
 
-ใช้ manual testing เมื่อ automation ไม่คุ้มค่าหรือครอบคลุมไม่ได้ และบันทึก:
+บันทึก environment, steps, expected/actual result โดยไม่ใส่ token/account/อีเมล
 
-- Environment/build ที่ทดสอบ
-- Preconditions และ test data
-- Steps
-- Expected/actual result
-- Screenshot/log ที่ไม่เปิดเผยข้อมูลสำคัญเมื่อจำเป็น
+Critical smoke checklist (ผู้ใช้ตรวจครั้งเดียวตอนท้าย — รายการเต็มอยู่ใน `Requirements.md` เกณฑ์ที่ยังไม่ติ๊ก):
 
-Critical smoke checklist:
-
-- `[USER_JOURNEY_1]`
-- `[USER_JOURNEY_2]`
-- Error handling และ recovery ที่สำคัญ
+- ติดตั้งด้วย `installer_out\AIMonitorMini-Setup-<ver>.exe` → icon ขึ้นที่ tray, เมนูแสดงโควตา Claude/Codex/AGY
+- ต่อจอ ESP32 → จอแสดงค่า, ถอด/เสียบสายแล้วกลับมาเอง, เปิดพอร์ตแล้วบอร์ดไม่ reset
+- หน้า Login: สถานะ คำแนะนำ ปุ่ม Log in เปิด terminal ได้ และสถานะเปลี่ยนเองหลัง login
+- Flash firmware ที่มากับ installer และ "Check online → Download & flash" แล้วจอกลับมาแสดงค่า
+- Uninstall แล้วไม่เหลือไฟล์โปรแกรม และไม่กระทบ AIMonitor 2.0
 
 ## 9. Failure handling
 
-เมื่อ test fail:
-
-1. เก็บ command, error และ environment ที่เกี่ยวข้อง
+1. เก็บ command, error และ environment
 2. ยืนยันว่า reproduce ได้
-3. แยกว่าเกิดจาก change ปัจจุบัน, pre-existing failure หรือ environment
-4. แก้เฉพาะ failure ที่อยู่ใน scope; อย่าซ่อนด้วย skip หรือ assertion ที่อ่อนลง
-5. รัน targeted test ซ้ำ แล้วรัน broader suite ตามความเสี่ยง
-
-หากไม่สามารถรัน test ได้ ให้รายงานเหตุผล สิ่งที่ตรวจแทน และความเสี่ยงที่เหลือ
+3. แยกว่าเกิดจาก change ปัจจุบัน, pre-existing failure หรือ environment (เช่น temp อยู่คนละไดรฟ์กับ cwd)
+4. เทสต์กับโค้ดขัดกัน → spec เป็นผู้ชี้ขาด ถ้า spec กำกวมให้ Coding Owner ตัดสินเป็น K-ruling ใน `docs/SPEC_MINI.md`
+5. รัน targeted test ซ้ำ แล้วรัน G8 ครบ
 
 ## 10. Performance and security testing
 
-- Performance command/scenario: `[COMMAND_OR_PLAN]`
-- Baseline และ regression threshold: `[TARGET]`
-- Security scanning: `[COMMAND/CI_JOB]`
-- Dependency audit: `[COMMAND]`
-- ห้ามยิง load test หรือ security test ไป production โดยไม่ได้รับอนุญาต
+- Performance: ไม่มี target เป็นตัวเลข (แอปเบา refresh ทุก 1–15 นาที)
+- Security: ตรวจด้วย review ว่า token/account/อีเมลไม่ไปถึง log, จอ หรือ network (K30.10, K39.7) และ URL ดาวน์โหลด firmware ผูกกับ prefix ของ GitHub repo (K6, K35.4)
+- Supply chain: esptool และ firmware ที่ bundle ตรวจ SHA-256 ตาม `third_party/pins.json` ตอน build; firmware ออนไลน์ตรวจ digest จาก GitHub API
+- Dependency audit: `dotnet list package --vulnerable`
 
 ## 11. Release verification
 
 ก่อน release:
 
-- CI gates ผ่านจาก commit ที่จะ release
-- migration และ compatibility ได้รับการตรวจ
-- artifacts สามารถ build แบบทำซ้ำได้
-- smoke tests ผ่านใน staging หรือ environment ที่กำหนด
-- rollback/forward-fix plan พร้อม
-- monitoring และ alert ที่เกี่ยวข้องพร้อมใช้งาน
-
+- G8 ผ่านจาก commit ที่จะ release
+- `.\build_installer.ps1` สร้าง installer และ portable exe ได้ (ตรวจ SHA-256 ของ esptool/firmware ผ่าน)
+- smoke checklist §8 ผ่านบนเครื่องจริง
