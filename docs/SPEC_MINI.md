@@ -521,3 +521,27 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   12. ปุ่ม Copy log ปิดระหว่าง flash · Clipboard/Process.Start ห่อ try/catch
   13. `.iss` uninstall: `taskkill /F /T /IM AIMonitorMini.exe` และ `taskkill /F /IM esptool.exe` ที่อยู่ใต้ `{app}` · ลบค่า Run `AIMonitorMini` ของ HKCU ตอน uninstall ใน `[Code]`
       (ไม่ใช่ `[Registry]` — installer ยังห้ามเขียน Run key)
+
+## 23. คำตัดสินต่อ Test Author P3 (2026-11-26)
+
+- **K36** Log in แล้ว `TryLaunch` คืน false → แถวนั้นแสดง **Detail** = `Could not open a terminal.` (K16 ชนะ K33.2 ในกรณีนี้ — K33.2 พูดถึง hint ของ ToolMissing) ·
+  ไม่ poll · StatusText คงตามสถานะ · ข้อความนี้อยู่จนกว่าจะ refresh รอบถัดไปหรือกด Log in ใหม่
+
+## 24. คำตัดสินต่อ Reviewer1 P3 รอบสอง (2026-11-26)
+
+- **K37**
+  1. (N1) เมนู tray rebuild ตอน Opening ต้องไม่ throw — dispose รายการเก่าจากสำเนา (ไม่ enumerate collection ที่กำลังถูกแก้) · เมนูแสดงบรรทัด provider ล่าสุดทุกครั้งที่เปิด
+  2. (N2) หน้าต่าง Login re-render เมื่อ **แถวใดก็ได้** เปลี่ยน (row PropertyChanged และ collection changed) ไม่ใช่เฉพาะ VM ระดับหน้าต่าง — `Could not open a terminal.` ต้องเห็นบนหน้าจอ
+  3. (N3) callback refresh-provider (K34.3) อิงสถานะ **ตอนกด Log in**: แถวที่ไม่ใช่ SignedIn ตอนกด → เมื่อ refresh ใด ๆ (poll, Activated, ปุ่ม Refresh) เห็น SignedIn ครั้งแรก
+     ให้เรียก callback หนึ่งครั้งและหยุด poll ของแถวนั้น · แถวที่ SignedIn อยู่แล้วตอนกด → ไม่เรียก
+  4. (N4) `--flash` และ listener ของ instance ที่สองเริ่มก่อน refresh รอบแรก — Flash window เปิดทันที (T9) · prompt Login รอบแรก (K4) ยังรอหลัง refresh รอบแรกตามเดิม
+  5. (N5) instance ที่สอง: ถ้า set event ไม่สำเร็จภายใน 5 s ให้จบเงียบ ๆ ทันที (ไม่ลอง pipe ต่อ) — รวมไม่เกิน 5 s
+  6. (N6) ช่องคิว refresh ต้องไม่ลดรอบเต็มเป็นรอบ provider เดียว: ถ้ามีรอบเต็มในคิว ให้คงรอบเต็ม (provider-only ถูกรวมเข้าไป) · ถ้างานที่รันอยู่ throw งานในคิวยังต้องรันต่อ
+
+## 25. คำตัดสินต่อ Reviewer2 P4 + Inspector B P4 (2026-11-26)
+
+- **K38**
+  1. uninstall ปิด `esptool.exe` เฉพาะตัวที่ ExecutablePath อยู่ใต้ `{app}` (เช่น `powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='esptool.exe'\" | Where-Object { $_.ExecutablePath -like '{app}\*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"`) — ห้าม `taskkill /IM esptool.exe` แบบไม่จำกัด path
+  2. `EsptoolProcessRunner`: timeout รวม (ค่าเริ่ม 180 s) ครอบทั้งการรอ process **และ** การอ่าน stdout/stderr — เมื่อหมดเวลา kill tree แล้วรอ drain ไม่เกิน 5 s จากนั้นคืน `TimedOut` (ไม่ค้าง)
+  3. `FirmwareFlasher`: หลังได้ pong ให้ตรวจ cancellation อีกครั้งก่อนตัดสิน Succeeded/บันทึก `LastFlashedFirmware` — ถูก cancel → OCE ตาม K24.8
+  4. timeout 10 s ของ `FirmwareCatalog` และ 120 s ของ `FirmwareDownloader` รับจาก constructor (optional, ค่าเริ่มตามเดิม) เพื่อทดสอบได้
