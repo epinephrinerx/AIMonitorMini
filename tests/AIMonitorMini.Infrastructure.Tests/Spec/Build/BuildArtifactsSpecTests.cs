@@ -152,12 +152,28 @@ public sealed class BuildArtifactsSpecTests
         Assert.Matches(@"Flags:[^;]*\bnowait\b", flash);
     }
 
+    private static List<string> ActiveLines(string iss) =>
+        iss.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith(';') && !l.StartsWith("//")).ToList();
+
     [Fact]
-    public void Iss_has_no_autostart_run_key() // SPEC 5.3 "ห้ามมี registry Run key"
+    public void Iss_never_writes_an_autostart_run_key() // SPEC 5.3 + K35.13: installer must not WRITE a Run key
     {
         var iss = Iss();
-        Assert.DoesNotMatch(@"(?i)CurrentVersion\\Run", iss);
-        Assert.DoesNotMatch(@"(?im)^\[Registry\]\s*\r?\n\s*[^;\s]", iss); // no active registry entries at all
+        var lines = ActiveLines(iss);
+        Assert.DoesNotMatch(@"(?im)^\[Registry\]\s*\r?\n\s*[^;\s\[]", iss); // no active [Registry] entries at all
+        Assert.DoesNotContain(lines, l => Regex.IsMatch(l, @"RegWrite\w*Value", RegexOptions.IgnoreCase)
+            && Regex.IsMatch(l, @"\\Run\b", RegexOptions.IgnoreCase));
+        Assert.DoesNotContain(lines, l => Regex.IsMatch(l, @"^Root:.*CurrentVersion\\Run", RegexOptions.IgnoreCase));
+    }
+
+    [Fact]
+    public void Iss_uninstall_deletes_the_hkcu_run_value() // SPEC K35.13: RegDeleteValue in [Code], not [Registry]
+    {
+        var code = Section(Iss(), "Code");
+        Assert.Matches(
+            @"RegDeleteValue\(\s*HKEY_CURRENT_USER\s*,\s*'Software\\Microsoft\\Windows\\CurrentVersion\\Run'\s*,\s*'AIMonitorMini'\s*\)",
+            code);
+        Assert.Matches(@"usPostUninstall|usUninstall", code); // runs during uninstall only
     }
 
     [Fact]
@@ -165,6 +181,96 @@ public sealed class BuildArtifactsSpecTests
     {
         var u = Section(Iss(), "UninstallRun");
         Assert.Contains("AIMonitorMini.exe", u);
+    }
+
+    [Fact]
+    public void Iss_uninstallrun_taskkill_tree_and_esptool() // SPEC K35.13
+    {
+        var lines = ActiveLines(Section(Iss(), "UninstallRun"));
+        var app = Assert.Single(lines, l => l.Contains("AIMonitorMini.exe"));
+        Assert.Contains("taskkill", app, StringComparison.OrdinalIgnoreCase);
+        Assert.Matches(@"/F\b", app);
+        Assert.Matches(@"/T\b", app); // whole process tree
+        var esp = Assert.Single(lines, l => l.Contains("esptool.exe"));
+        Assert.Contains("taskkill", esp, StringComparison.OrdinalIgnoreCase);
+        Assert.Matches(@"/F\b", esp);
+        Assert.Contains("/IM", esp);
+    }
+
+    // ---------- K35.1-K35.3: build_installer.ps1 ----------
+
+    [Fact]
+    public void Build_script_has_exactly_one_bom() // SPEC K35.1
+    {
+        var bytes = File.ReadAllBytes(Path.Combine(Root(), "build_installer.ps1"));
+        Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
+        Assert.NotEqual(0xEF, bytes[3]); // a second BOM would start with EF again
+        Assert.DoesNotContain('﻿', File.ReadAllText(Path.Combine(Root(), "build_installer.ps1"))); // ReadAllText strips only the first BOM
+    }
+
+    [Theory]
+    [InlineData("powershell.exe")] // Windows PowerShell 5.1
+    [InlineData("pwsh.exe")] // PowerShell 7
+    public void Build_script_parses_without_errors(string host) // SPEC K35.1 (parse only, the script is not run)
+    {
+        var exe = FindOnPath(host);
+        if (exe is null)
+        {
+            return; // host not installed on this machine
+        }
+
+        var script = Path.Combine(Root(), "build_installer.ps1");
+        var psi = new System.Diagnostics.ProcessStartInfo(exe)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        foreach (var a in new[]
+        {
+            "-NoProfile", "-NonInteractive", "-Command",
+            "$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($env:AIMM_SCRIPT,[ref]$t,[ref]$e);Write-Output ('ERRORS=' + $e.Count)",
+        })
+        {
+            psi.ArgumentList.Add(a);
+        }
+
+        psi.Environment["AIMM_SCRIPT"] = script;
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        var stdout = p.StandardOutput.ReadToEnd();
+        Assert.True(p.WaitForExit(60_000));
+        Assert.Contains("ERRORS=0", stdout);
+    }
+
+    private static string? FindOnPath(string exe) =>
+        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
+            .Where(d => d.Length > 0)
+            .Select(d => Path.Combine(d.Trim('"'), exe))
+            .FirstOrDefault(File.Exists);
+
+    [Fact]
+    public void Build_script_reads_version_under_strict_mode_safely() // SPEC K35.2
+    {
+        var s = Read("build_installer.ps1");
+        var strict = Regex.Match(s, @"Set-StrictMode\s+-Version\s+Latest");
+        Assert.True(strict.Success);
+        var read = s.IndexOf("VersionPrefix", StringComparison.Ordinal);
+        Assert.True(read > strict.Index, "StrictMode must be active before VersionPrefix is read");
+        // Member-access enumeration of an absent property throws under StrictMode; selection must test for the property first.
+        Assert.DoesNotMatch(@"PropertyGroup\.VersionPrefix", s);
+        Assert.Matches(@"VersionPrefix['""]\]|Where-Object|-ne \$null", s);
+    }
+
+    [Fact]
+    public void Build_script_publish_includes_native_libraries_for_self_extract() // SPEC K35.3
+    {
+        var s = Read("build_installer.ps1");
+        var publish = s.Split('\n').Single(l => l.TrimStart().StartsWith("dotnet publish", StringComparison.Ordinal));
+        Assert.Contains("-p:IncludeNativeLibrariesForSelfExtract=true", publish);
+        Assert.Contains("-p:PublishSingleFile=true", publish);
+        Assert.Contains("--self-contained true", publish);
+        Assert.Contains("win-x64", publish);
     }
 
     // ---------- THIRD-PARTY-NOTICES.md (F7) and LICENSE (K section 9) ----------

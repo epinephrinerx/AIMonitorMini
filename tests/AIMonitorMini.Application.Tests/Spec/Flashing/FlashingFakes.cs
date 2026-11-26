@@ -122,6 +122,8 @@ internal sealed class FakeVerifyPort(Timeline t) : ISerialDisplayPort
     /// <summary>1-based ping number that gets the answer; null = never answers.</summary>
     public int? PongOnPing { get; set; } = 1;
 
+    public Action<int>? OnPing { get; set; }
+
     public string PongLine { get; set; } = "pong aimonitor-cyd 1";
     public string[] Preamble { get; set; } = [];
     public List<string> OpenAttempts { get; } = [];
@@ -153,6 +155,7 @@ internal sealed class FakeVerifyPort(Timeline t) : ISerialDisplayPort
             if (line != "ping") { t.Log("write:" + line); return; }
             owner.Pings++;
             t.Log("ping");
+            owner.OnPing?.Invoke(owner.Pings);
             if (owner.PongOnPing == owner.Pings) { _queue.Enqueue(owner.PongLine); }
         }
 

@@ -326,4 +326,18 @@ public sealed class FirmwareFlasherTests
         Assert.Equal(1, h.Feed.SuspendCalls);
         Assert.Equal(1, h.Feed.ResumeCalls);
     }
+
+    [Fact]
+    public async Task Cancel_while_pinging_closes_verify_port_before_resume() // SPEC K35.8
+    {
+        var h = new FlashApi.Harness();
+        using var cts = new CancellationTokenSource();
+        h.Port.PongOnPing = null;
+        h.Port.OnPing = n => { if (n == 2) { cts.Cancel(); } };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => h.FlashAsync(ct: cts.Token));
+        Assert.Equal(1, h.Port.Disposed);
+        Assert.True(h.T.IndexOf("close") >= 0 && h.T.IndexOf("close") < h.T.IndexOf("resume"));
+        Assert.Equal(1, h.Feed.ResumeCalls);
+        Assert.Empty(h.Settings.Saved);
+    }
 }
