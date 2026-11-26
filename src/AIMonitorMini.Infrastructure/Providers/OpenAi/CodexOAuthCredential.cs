@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/CodexOAuthCredential.cs
+using System.Diagnostics;
 
 namespace AIMonitorMini.Infrastructure.Providers.OpenAI;
 
@@ -7,7 +8,7 @@ namespace AIMonitorMini.Infrastructure.Providers.OpenAI;
 /// secret: it must never appear in <see cref="ToString"/>, an exception message, a log line, or a
 /// debugger tooltip, so every one of those surfaces is redacted here rather than left to the default
 /// record-generated representation. <see cref="Account"/> and <see cref="AccountId"/> are derived
-/// from unverified JWT claims (display only, no signature check â€” see
+/// from unverified JWT claims (display only, no signature check — see
 /// <see cref="JwtClaimsReader"/>), so they are untrusted metadata too; callers must not treat them as
 /// authenticated facts.
 /// </summary>
@@ -27,7 +28,7 @@ public sealed record CodexOAuthCredential
     public string Account { get; }
 
     /// <summary>Untrusted account identifier used only to decide whether this login can read usage
-    /// (<see cref="IsUsageCapable"/>) â€” never sent anywhere or treated as an authenticated fact.</summary>
+    /// (<see cref="IsUsageCapable"/>) — never sent anywhere or treated as an authenticated fact.</summary>
     public string AccountId { get; }
 
     /// <summary>A Codex login without an account ID cannot read quota, matching the baseline: it is

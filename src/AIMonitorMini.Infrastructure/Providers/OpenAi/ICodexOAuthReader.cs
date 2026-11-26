@@ -1,4 +1,5 @@
-﻿using AIMonitorMini.Application.Time;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/ICodexOAuthReader.cs
+using AIMonitorMini.Application.Time;
 
 namespace AIMonitorMini.Infrastructure.Providers.OpenAI;
 
@@ -12,7 +13,7 @@ public interface ICodexOAuthReader
     /// <summary>
     /// Reads and parses the auth file at <paramref name="path"/>. Never throws for an expected
     /// outcome (missing file, unreadable/malformed content, missing/blank/unsafe token, expired
-    /// token) â€” those become a <see cref="CodexOAuthReadResult"/> instead. The only exception a
+    /// token) — those become a <see cref="CodexOAuthReadResult"/> instead. The only exception a
     /// caller should expect is <see cref="OperationCanceledException"/> when
     /// <paramref name="cancellationToken"/> is cancelled.
     /// </summary>

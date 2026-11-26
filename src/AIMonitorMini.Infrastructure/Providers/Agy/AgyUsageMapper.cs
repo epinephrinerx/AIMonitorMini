@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/Agy/AgyUsageMapper.cs
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AIMonitorMini.Domain;
@@ -217,8 +218,8 @@ public static class AgyUsageMapper
                         ? "Gemini"
                         : displayGroup;
                     string title = bucket.Is5h
-                        ? $"{displayGroup} Â· Session"
-                        : $"{displayGroup} Â· Weekly";
+                        ? $"{displayGroup} · Session"
+                        : $"{displayGroup} · Weekly";
                     string subtitle = bucket.Is5h ? "5-hour window" : "Weekly window";
                     string key = $"agy_{bucket.GroupIndex}_{bucket.BucketId}";
 

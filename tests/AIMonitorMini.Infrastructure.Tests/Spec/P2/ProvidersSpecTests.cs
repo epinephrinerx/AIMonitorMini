@@ -93,14 +93,12 @@ public sealed class ProvidersSpecTests : IDisposable
         Assert.Empty(s.Meters);
         // SPEC V2: "snapshot Not connected": no error, Detection (if any) is NotConnected.
         Assert.Null(s.Error);
-        Assert.True(s.Detection is null || s.Detection.State == DetectionState.NotConnected);
-        // SPEC K2: the hint the user sees (K1 order) is exactly the Mini constant.
+        Assert.NotNull(s.Detection);
+        Assert.Equal(DetectionState.NotConnected, s.Detection!.State); // SPEC K32.1
+        // SPEC K2/K32.1: the hint the user sees (K1 order) is exactly the Mini constant, in every field.
         Assert.Equal(CodexHint, FirstNonEmptyReason(s));
         Assert.Equal(CodexHint, s.SetupHint);
-        if (s.Detection is { Hint.Length: > 0 })
-        {
-            Assert.Equal(CodexHint, s.Detection.Hint);
-        }
+        Assert.Equal(CodexHint, s.Detection.Hint);
 
         AssertCodexTextClean(s);
     }
@@ -116,12 +114,80 @@ public sealed class ProvidersSpecTests : IDisposable
         Assert.Equal("openai", s.ProviderId);
         Assert.Equal(DetectionState.Expired, s.Detection?.State); // SPEC D3 status Expired is fed by Detection
         Assert.Equal(CodexHint, s.SetupHint); // SPEC K2: "ทุก snapshot"
-        if (s.Detection is { Hint.Length: > 0 })
-        {
-            Assert.Equal(CodexHint, s.Detection.Hint); // SPEC K2: "ทุก Detection.Hint"
-        }
+        Assert.Equal(CodexHint, s.Detection!.Hint); // SPEC K2: "ทุก Detection.Hint"
+        // SPEC K30.3: 2.0 expired message, exact.
+        Assert.Equal("Codex login expired. Open Codex to refresh the login, then refresh here.", s.Error);
 
         AssertCodexTextClean(s);
+    }
+
+    // ---------------- K2 / K30.3 success and early-return snapshots ----------------
+
+    private const string RateLimitsJson =
+        """{"rateLimits":{"primary":{"usedPercent":30,"windowDurationMins":300,"resetsAt":2000000000}}}""";
+
+    private static CodexOAuthReadResult UsableCodexLogin() =>
+        CodexOAuthReadResult.Found(
+            new CodexOAuthCredential("codex-token-FAKE", P2Adapter.Now.AddHours(1), "user@example.com", "acct-1"),
+            @"C:\x\auth.json");
+
+    private sealed class FixedCodexReader(CodexOAuthReadResult result) : ICodexOAuthReader
+    {
+        public Task<CodexOAuthReadResult> ReadAsync(string path, IClock clock, CancellationToken cancellationToken) =>
+            Task.FromResult(result);
+    }
+
+    [Fact]
+    public async Task Codex_success_snapshot_carries_the_K2_hint_everywhere_and_a_clean_value_note()
+    {
+        var client = P2Adapter.CreateCodexClient(
+            new FixedCodexReader(UsableCodexLogin()),
+            () => @"C:\FakeCodex\codex.exe",
+            P2Adapter.Now,
+            P2Adapter.CreateLauncherReturning(RateLimitsJson));
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        Assert.True(s.Ok);
+        Assert.Equal(30, Assert.Single(s.Meters).Percent);
+        Assert.Equal(DetectionState.Connected, s.Detection!.State);
+        Assert.Equal(CodexHint, s.SetupHint); // SPEC K2: every snapshot
+        Assert.Equal(CodexHint, s.Detection.Hint); // SPEC K2: every Detection.Hint
+        // Neither the spec nor 2.0-as-ported fixes ValueNote's text (see report); require only that it is
+        // present and obeys K2/K30.10.
+        Assert.False(string.IsNullOrWhiteSpace(s.ValueNote));
+        AssertCodexTextClean(s);
+    }
+
+    [Fact]
+    public async Task Codex_signed_in_without_executable_uses_the_exact_2_0_message()
+    {
+        var client = P2Adapter.CreateCodexClient(new FixedCodexReader(UsableCodexLogin()), () => null, P2Adapter.Now);
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        // SPEC K30.3 (2.0 text, exact) + K2 for the hint fields.
+        Assert.Equal(
+            "Codex executable was not found. Install Codex CLI or the Codex desktop app, then restart this monitor.",
+            s.Error);
+        Assert.Equal(CodexHint, s.SetupHint);
+        Assert.Equal(CodexHint, s.Detection!.Hint);
+    }
+
+    [Fact]
+    public async Task Codex_with_no_quota_windows_uses_the_exact_spec_error()
+    {
+        var client = P2Adapter.CreateCodexClient(
+            new FixedCodexReader(UsableCodexLogin()),
+            () => @"C:\FakeCodex\codex.exe",
+            P2Adapter.Now,
+            P2Adapter.CreateLauncherReturning("{}"));
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        // SPEC K30.3: error text when there is no window.
+        Assert.Equal("OpenAI returned no percentage quota windows for this account.", s.Error);
+        Assert.Equal(CodexHint, s.SetupHint);
     }
 
     // ---------------- V1 / V4 ----------------
@@ -141,6 +207,138 @@ public sealed class ProvidersSpecTests : IDisposable
 
         Assert.Equal("claude", s.ProviderId); // SPEC V4 (the HttpClient throws if used)
         Assert.False(s.Ok);
+    }
+
+    // ---------------- K39.2 Claude client head ----------------
+
+    private sealed class ClaudeReader(Func<ClaudeCredentialReadResult> read) : IClaudeCredentialReader
+    {
+        public Task<ClaudeCredentialReadResult> ReadAsync(string path, IClock clock, CancellationToken cancellationToken) =>
+            Task.FromResult(read());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Claude_missing_or_invalid_credentials_are_Unauthorized(bool invalid)
+    {
+        var reader = new ClaudeReader(() => invalid
+            ? ClaudeCredentialReadResult.Invalid(@"C:\x\.credentials.json")
+            : ClaudeCredentialReadResult.Missing(@"C:\x\.credentials.json"));
+        var client = P2Adapter.CreateClaudeClient(reader);
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        Assert.True(s.Unauthorized); // SPEC K39.2 (2.0 behaviour)
+        Assert.False(s.Ok);
+    }
+
+    [Fact]
+    public void Claude_timeout_beyond_the_supported_maximum_is_rejected()
+    {
+        var reader = new ClaudeReader(() => throw new InvalidOperationException());
+
+        // SPEC K39.2: timeout > MaxSupportedTimeout -> ArgumentOutOfRangeException.
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => P2Adapter.CreateClaudeClient(reader, TimeSpan.FromMilliseconds(uint.MaxValue)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => P2Adapter.CreateClaudeClient(reader, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task Claude_already_cancelled_token_throws_before_reading_credentials()
+    {
+        var read = false;
+        var client = P2Adapter.CreateClaudeClient(new ClaudeReader(() =>
+        {
+            read = true;
+            return ClaudeCredentialReadResult.Missing("p");
+        }));
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.GetSnapshotAsync(ProviderSnapshotRequest.Default, cts.Token));
+        Assert.False(read);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("invalid")]
+    [InlineData("expired")]
+    public async Task Claude_cancel_during_credential_read_throws_instead_of_returning_a_snapshot(string kind)
+    {
+        using var cts = new CancellationTokenSource();
+        var creds = new ClaudeCredentials("tok", P2Adapter.Now.AddDays(-1), null, null);
+        var client = P2Adapter.CreateClaudeClient(new ClaudeReader(() =>
+        {
+            cts.Cancel();
+            return kind switch
+            {
+                "missing" => ClaudeCredentialReadResult.Missing("p"),
+                "invalid" => ClaudeCredentialReadResult.Invalid("p"),
+                _ => ClaudeCredentialReadResult.Expired(creds, "p"),
+            };
+        }));
+
+        // SPEC K39.2: ThrowIfCancellationRequested before each branch.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.GetSnapshotAsync(ProviderSnapshotRequest.Default, cts.Token));
+    }
+
+    // ---------------- K39.6 Codex client nits ----------------
+
+    private sealed class CodexReader(CodexOAuthReadResult result) : ICodexOAuthReader
+    {
+        public Task<CodexOAuthReadResult> ReadAsync(string path, IClock clock, CancellationToken cancellationToken) =>
+            Task.FromResult(result);
+    }
+
+    private static CodexOAuthReadResult CodexFound(string accountId) =>
+        CodexOAuthReadResult.Found(
+            new CodexOAuthCredential("codex-token-FAKE", P2Adapter.Now.AddHours(1), "user@example.com", accountId),
+            @"C:\x\auth.json");
+
+    [Fact]
+    public async Task Codex_signed_in_without_executable_is_configured_and_Connected()
+    {
+        var client = P2Adapter.CreateCodexClient(new CodexReader(CodexFound("acct-1")), () => null, P2Adapter.Now);
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        // SPEC K39.6 (2.0 behaviour); the launcher fake throws if codex were started.
+        Assert.True(s.Configured);
+        Assert.Equal(DetectionState.Connected, s.Detection?.State);
+        AssertCodexTextClean(s);
+    }
+
+    [Fact]
+    public async Task Codex_limited_login_is_not_configured_without_error_and_explains_in_hint()
+    {
+        var client = P2Adapter.CreateCodexClient(
+            new CodexReader(CodexFound(string.Empty)), () => @"C:\FakeCodex\codex.exe", P2Adapter.Now);
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        // SPEC K39.6: Limited -> configured false, no Error, the reason lives in the hint (K1 order (3)/(4)).
+        Assert.False(s.Configured);
+        Assert.Null(s.Error);
+        Assert.Equal(DetectionState.Limited, s.Detection?.State);
+        // SPEC K39.6 clarification: Detection.Hint = 2.0 LimitedReason verbatim; SetupHint stays the K2 text.
+        Assert.Equal("Codex login has no account ID. Sign in to Codex again.", s.Detection!.Hint);
+        Assert.Equal(CodexHint, s.SetupHint);
+        AssertCodexTextClean(s);
+    }
+
+    [Fact]
+    public async Task Codex_cancelled_token_throws_before_any_early_return()
+    {
+        var client = P2Adapter.CreateCodexClient(new CodexReader(CodexFound(string.Empty)), () => null, P2Adapter.Now);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        // SPEC K39.6: ThrowIfCancellationRequested before early return.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.GetSnapshotAsync(ProviderSnapshotRequest.Default, cts.Token));
     }
 
     // ---------------- V3 / V4 ----------------

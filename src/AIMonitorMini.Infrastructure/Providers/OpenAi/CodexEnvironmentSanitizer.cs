@@ -1,4 +1,5 @@
-﻿namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/CodexEnvironmentSanitizer.cs
+namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
 
 /// <summary>
 /// Builds the environment for the isolated Codex App Server child process: a copy of the caller's

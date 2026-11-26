@@ -173,6 +173,80 @@ public sealed class LoginStatusSpecTests
         Assert.Equal(LoginState.ToolMissing, all["claude"].State);
     }
 
+    // ---------------- PATH entry normalisation (K39.3) ----------------
+
+    public static TheoryData<string, string> PathForms => new()
+    {
+        { "\"C:\\Tools\"", "claude.exe" },
+        { " C:\\Tools ", "claude.exe" },
+        { " \"C:\\Tools\" ", "claude.exe" },
+        { "\"C:\\Tools\"", "claude.cmd" },
+        { " C:\\Tools ", "claude.cmd" },
+    };
+
+    [Theory]
+    [MemberData(nameof(PathForms))]
+    public async Task Claude_is_found_through_quoted_or_padded_PATH_entries(string pathEntry, string exe)
+    {
+        var env = new P2Adapter.Env().WithFile(@"C:\Tools\" + exe);
+        env.PathDirectories.Add(pathEntry);
+
+        var all = await Query(env, claude: ClaudeCredentialStatus.Missing);
+
+        // SPEC K39.3: Trim().Trim('"') before the absolute-path check.
+        Assert.Equal(LoginState.NotSignedIn, all["claude"].State);
+        Assert.Equal(@"C:\Tools\" + exe, all["claude"].LoginCommand!.ExecutablePath, ignoreCase: true);
+    }
+
+    [Theory]
+    [InlineData("\"C:\\Tools\"")]
+    [InlineData(" C:\\Tools ")]
+    public async Task Agy_is_found_through_quoted_or_padded_PATH_entries(string pathEntry)
+    {
+        var env = new P2Adapter.Env().WithFile(AgyExe);
+        env.PathDirectories.Add(pathEntry);
+
+        var all = await Query(env, latest: Agy(AgyOk()));
+
+        Assert.Equal(LoginState.SignedIn, all["agy"].State); // SPEC K39.3
+        Assert.Equal(AgyExe, all["agy"].LoginCommand!.ExecutablePath, ignoreCase: true);
+    }
+
+    // ---------------- AGY fixed error texts (K39.4) ----------------
+
+    private sealed class FailingRunner(AgyUsageException ex) : IAgyUsageRunner
+    {
+        public Task<string> ReadUsageAsync(CancellationToken cancellationToken) => Task.FromException<string>(ex);
+    }
+
+    public static TheoryData<AgyErrorKind, string, LoginState> AgyKinds => new()
+    {
+        { AgyErrorKind.NotInstalled, P2Adapter.AgyMessage("NotInstalledMessage", "AGY CLI was not found. Add agy.exe to PATH and restart AIMonitor."), LoginState.NotSignedIn },
+        { AgyErrorKind.Timeout, P2Adapter.AgyMessage("TimeoutMessage", "AGY usage timed out or exceeded its output limit. Check AGY, then refresh."), LoginState.Unknown },
+        { AgyErrorKind.InvalidResponse, P2Adapter.AgyMessage("InvalidResponseMessage", "AGY returned no usable quota data. Check AGY /usage or update AGY, then refresh."), LoginState.Unknown },
+        { AgyErrorKind.RateLimited, P2Adapter.AgyMessage("RateLimitedMessage", "AGY usage checks are temporarily limited. Try again later."), LoginState.Unknown },
+        { AgyErrorKind.General, AgyQuotaClient.ActionableError, LoginState.NotSignedIn },
+        { AgyErrorKind.NotSignedIn, AgyQuotaClient.ActionableError, LoginState.NotSignedIn },
+    };
+
+    [Theory]
+    [MemberData(nameof(AgyKinds))]
+    public async Task Agy_detail_is_the_fixed_text_the_quota_client_produced(
+        AgyErrorKind kind, string expectedText, LoginState expectedState)
+    {
+        var client = P2Adapter.CreateAgyClient(new FailingRunner(new AgyUsageException("raw secret user@example.com", kind)));
+        var snapshot = await client.GetSnapshotAsync(
+            AIMonitorMini.Application.Providers.ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        var all = await Query(EnvWith(AgyExe), latest: Agy(snapshot));
+
+        // SPEC K39.4 + K3: Detail = the snapshot's fixed Error text; state per detection (Limited -> Unknown).
+        Assert.Equal(expectedText, snapshot.Error);
+        Assert.Equal(expectedText, all["agy"].Detail);
+        Assert.Equal(expectedState, all["agy"].State);
+        Assert.DoesNotContain("user@example.com", all["agy"].Detail);
+    }
+
     // ---------------- Codex ----------------
 
     [Theory]

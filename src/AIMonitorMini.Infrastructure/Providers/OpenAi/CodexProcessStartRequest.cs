@@ -1,4 +1,5 @@
-﻿namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/CodexProcessStartRequest.cs
+namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
 
 /// <summary>What it takes to launch the Codex App Server child process: the resolved executable path,
 /// the disposable temporary directory to run it in (also its <c>CODEX_HOME</c>), and its fully

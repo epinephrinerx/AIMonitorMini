@@ -1,9 +1,10 @@
-using AIMonitorMini.Application.Login;
+﻿using AIMonitorMini.Application.Login;
 using AIMonitorMini.Application.Time;
 using AIMonitorMini.Domain;
 using AIMonitorMini.Infrastructure.Providers.Agy;
 using AIMonitorMini.Infrastructure.Providers.Claude;
 using AIMonitorMini.Infrastructure.Providers.OpenAI;
+using AIMonitorMini.Infrastructure.Providers.OpenAi;
 
 namespace AIMonitorMini.Infrastructure.Login;
 
@@ -35,7 +36,11 @@ public sealed class LoginStatusProvider : ILoginStatusProvider
         _codexHome = codexHomeOverride;
         _claudeReader = claudeCredentialReader ?? new ClaudeCredentialFileReader();
         _codexReader = codexOAuthReader ?? new CodexOAuthFileReader();
-        _codexExecutable = codexExecutableLookup ?? (() => Locate("codex.exe", []));
+        _codexExecutable = codexExecutableLookup ?? (() => CodexExecutableLocator.Locate(
+            (_path() ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries), _fileExists,
+            Environment.GetEnvironmentVariable("LOCALAPPDATA"),
+            root => Directory.Exists(root) ? Directory.EnumerateFiles(root, "codex.exe", SearchOption.AllDirectories) : [],
+            path => File.GetLastWriteTimeUtc(path)));
     }
 
     public async Task<IReadOnlyList<LoginStatus>> GetStatusesAsync(IReadOnlyDictionary<string, ProviderSnapshot>? latest, CancellationToken ct)
@@ -45,15 +50,11 @@ public sealed class LoginStatusProvider : ILoginStatusProvider
             ?? Locate("claude.cmd", [Path.Combine(_profile, ".local", "bin")]);
         var claudeCredentialPath = ClaudeCredentialPathResolver.Resolve(_claudeConfig, _profile);
         var claudeCredential = await _claudeReader.ReadAsync(claudeCredentialPath, _clock, ct).ConfigureAwait(false);
-        var claudeState = claudeCredential.Status switch
-        {
-            ClaudeCredentialStatus.Found => LoginState.SignedIn,
-            ClaudeCredentialStatus.Expired => LoginState.Expired,
-            _ => claudePath is null ? LoginState.ToolMissing : LoginState.NotSignedIn
-        };
+        var claudeState = claudeCredential.Status == ClaudeCredentialStatus.Found ? LoginState.SignedIn
+            : claudePath is null ? LoginState.ToolMissing : claudeCredential.Status == ClaudeCredentialStatus.Expired ? LoginState.Expired : LoginState.NotSignedIn;
         var statuses = new List<LoginStatus>
         {
-            new("claude", claudeState, Detail(claudeState), claudePath is null ? null : new LoginCommand(claudePath, ["auth", "login"]))
+            new("claude", claudeState, claudeState == LoginState.ToolMissing ? "Claude Code CLI (claude) was not found." : Detail(claudeState), claudePath is null ? null : new LoginCommand(claudePath, ["auth", "login"]))
         };
 
         var codexPath = _codexExecutable();
@@ -69,13 +70,14 @@ public sealed class LoginStatusProvider : ILoginStatusProvider
                 _ => LoginState.NotSignedIn
             };
         }
-        statuses.Add(new("openai", codexState, Detail(codexState), codexPath is null ? null : new LoginCommand(codexPath, ["login"])));
+        statuses.Add(new("openai", codexState, codexState == LoginState.ToolMissing ? "Codex CLI (codex) was not found." : Detail(codexState), codexPath is null ? null : new LoginCommand(codexPath, ["login"])));
 
         var agyPath = Locate("agy.exe", []);
         ProviderSnapshot? agySnapshot = null;
         latest?.TryGetValue("agy", out agySnapshot);
         var agyState = agyPath is null ? LoginState.ToolMissing : agySnapshot is null ? LoginState.Checking
             : agySnapshot.Error is not null && agySnapshot.Detection is null ? LoginState.NotSignedIn
+            : agySnapshot.Ok ? LoginState.SignedIn
             : agySnapshot.Detection?.State switch
             {
                 DetectionState.Connected => LoginState.SignedIn,
@@ -83,17 +85,22 @@ public sealed class LoginStatusProvider : ILoginStatusProvider
                 DetectionState.Limited => LoginState.Unknown,
                 _ => LoginState.Unknown
             };
-        statuses.Add(new("agy", agyState, agySnapshot?.Error ?? Detail(agyState), agyPath is null ? null : new LoginCommand(agyPath, [])));
+        var agyDetail = agyState == LoginState.ToolMissing ? "AGY CLI (agy) was not found."
+            : agySnapshot?.Error is string error ? KnownAgyDetail(error) : Detail(agyState);
+        statuses.Add(new("agy", agyState, agyDetail, agyPath is null ? null : new LoginCommand(agyPath, [])));
         return statuses;
     }
 
+    private static string KnownAgyDetail(string error) =>
+        error is AgyQuotaClient.ActionableError or AgyQuotaClient.NotInstalledError or AgyQuotaClient.TimeoutError or AgyQuotaClient.InvalidResponseError or AgyQuotaClient.RateLimitedError or "Refresh failed" or "Timed out" ? error : AgyQuotaClient.ActionableError;
+
     private string? Locate(string exe, IEnumerable<string> extra)
     {
-        foreach (var directory in extra.Concat((_path() ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)))
+        foreach (var directory in extra.Concat((_path() ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)).Select(d => d.Trim().Trim('"')).Where(Path.IsPathFullyQualified))
         {
             try
             {
-                var candidate = Path.Combine(directory.Trim().Trim('"'), exe);
+                var candidate = Path.Combine(directory, exe);
                 if (_fileExists(candidate)) return candidate;
             }
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { }

@@ -71,16 +71,15 @@ public sealed class LoginCommandLineSpecTests : IDisposable
         Assert.Equal($"/k \"\"{exe}\" auth login\"", LoginCommandLine.Build(new LoginCommand(exe, ["auth", "login"])));
     }
 
-    [Fact]
-    public void Relative_path_is_rejected()
+    [Theory]
+    [InlineData(@"bin\claude.exe")]
+    [InlineData(@".\claude.exe")]
+    [InlineData("claude.exe")]
+    public void Relative_path_is_rejected(string relative)
     {
-        var exe = MakeFile("bin", "claude.exe");
-        var relative = Path.GetRelativePath(Directory.GetCurrentDirectory(), exe);
+        // SPEC K16: must be an absolute path (drive-independent literal relative forms).
         Assert.False(Path.IsPathFullyQualified(relative));
-
-        // SPEC K16: must be an absolute path.
         Assert.Null(LoginCommandLine.Build(new LoginCommand(relative, ["auth", "login"])));
-        Assert.Null(LoginCommandLine.Build(new LoginCommand("claude.exe", ["auth", "login"])));
     }
 
     [Fact]
