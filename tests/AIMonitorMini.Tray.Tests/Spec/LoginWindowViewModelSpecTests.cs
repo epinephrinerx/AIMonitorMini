@@ -337,4 +337,25 @@ public sealed class LoginWindowViewModelSpecTests
         Assert.Equal("Could not open a terminal.", h.RowOf("claude").Detail); // SPEC K36
         Assert.Contains(changes, n => n == "Detail" || string.IsNullOrEmpty(n)); // SPEC K37.2: a window bound to the row can re-render
     }
+
+    // ---------- K42.1 / M08: a recheck requested during a running refresh is not dropped ----------
+
+    [Fact]
+    public async Task RefreshRequestedWhileRefreshRunning_RunsAgainAfterCurrentRound()
+    {
+        var h = Harness(Status("claude", LoginState.NotSignedIn, "x", ClaudeCmd));
+        var gate = new TaskCompletionSource();
+        h.Provider.Gate = gate;
+        var first = h.RefreshAsync();                       // blocks inside GetStatusesAsync
+        Assert.Equal(1, h.Provider.Calls);
+
+        h.Provider.Gate = null;
+        h.Provider.Statuses = [Status("claude", LoginState.SignedIn, "ok", ClaudeCmd)];
+        await h.RefreshAsync();                             // arrives while the round is running
+        gate.SetResult();
+        await first;
+
+        Assert.Equal(2, h.Provider.Calls);                  // SPEC K42.1: queued recheck runs after the current round
+        Assert.Equal("Signed in", h.RowOf("claude").StatusText); // and its newer result is what the row shows
+    }
 }

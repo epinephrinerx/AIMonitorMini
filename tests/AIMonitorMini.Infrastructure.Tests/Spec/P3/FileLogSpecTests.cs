@@ -191,4 +191,40 @@ public sealed class FileLogSpecTests : IDisposable
         Assert.Null(ex);
         Assert.True(new FileInfo(path).Length <= 2000);
     }
+
+    [Fact]
+    public void DefaultCap_IsExactly1048576_NotMore()
+    {
+        var path = Path.Combine(_dir, "mini.log");
+        var log = new FileLog(path);
+        var line = new string('z', 1000);
+
+        for (var i = 0; i < 1200; i++) // about 1.2 MB: above 1,048,576 bytes, far below 2 MB
+        {
+            Log(log, line);
+        }
+
+        Assert.True(File.Exists(path + ".1"));                 // SPEC K42.1/M17: rotated once past 1 MB
+        Assert.True(new FileInfo(path).Length <= 1_048_576);
+    }
+
+    [Fact]
+    public void Error_LogsExceptionTypeNameOnly_NotMessageOrStack()
+    {
+        var path = Path.Combine(_dir, "mini.log");
+        var log = new FileLog(path);
+        Exception ex;
+        try { throw new InvalidOperationException("SECRET-MARKER-7f3a token=abc"); }
+        catch (Exception caught) { ex = caught; }
+
+        log.Error("operation failed", ex);
+
+        var text = Read(path);
+        Assert.Contains("operation failed", text);
+        Assert.Contains("InvalidOperationException", text);      // SPEC T8/K42.1/M18: type name only
+        Assert.DoesNotContain("SECRET-MARKER", text);
+        Assert.DoesNotContain("token=abc", text);
+        Assert.DoesNotContain(" at AIMonitorMini", text);        // no stack trace
+        Assert.DoesNotContain("StackTrace", text);
+    }
 }
