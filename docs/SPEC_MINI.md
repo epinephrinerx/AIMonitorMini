@@ -472,3 +472,11 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   9. port เทสต์ 2.0 ที่ครอบโค้ดที่เก็บไว้ (G4): `ClaudeLiveQuotaClientTests`, `CodexQuotaMapperTests`, `OpenAiLiveQuotaClientTests`, `AgyQuotaTests`, เทสต์ credential และ JSON-RPC —
      ตัดเฉพาะเคสของฟีเจอร์ที่ตัด
   10. `DetectionInfo.Account` ห้ามแสดงที่ใดใน Mini (P3 ห้ามนำไปใช้)
+
+## 20. คำตัดสินต่อ triage ของ Test Author P2 (2026-11-26)
+
+- **K32**
+  1. Codex ไม่มี login → `Error = null`, configured false, Detection `NotConnected` + Hint = ข้อความ K2 (เพื่อให้ K1 แสดงข้อความ K2 บนจอ) — ยกเว้นจาก K30.3
+  2. `RefreshAllUseCase` ข้าม client ที่ถูกตัดด้วย `DisabledProviders`/`OnlyProviderId` ได้ (ไม่อยู่ในผลลัพธ์) · K27.7 ใช้กับ client ที่ถูกเรียก
+  3. literal `ApiKey` ใน `OpenAiCredentialKind` และ comment ที่อ้าง `OpenAiApiKeyCandidate` ให้ตัดออก (เป็นส่วนของ API key ที่ถูกตัด) ถ้า compile ได้
+  4. namespace ตาม K30.4 (ตาม 2.0 ตรงตัว) — เทสต์ปรับตาม
