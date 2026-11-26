@@ -715,3 +715,10 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   - "feed connected" ณ เวลาตรวจซ้ำ = ค่า `feedConnected` ล่าสุดที่ถูกส่งเข้ามา **หรือ** `isFeedConnected?.Invoke() == true`
   - `isFlashBusy?.Invoke() == true` → ไม่แสดงหน้าต่าง (K44.9) และไม่ลงมือ
   - `BusyPortChoice` มีสามค่าเท่านั้น `{ CloseMonitor, FindAnotherPort, DoNothing }` — ปุ่ม "Cancel" ของหน้า Flash = `DoNothing` (K45)
+- **K48** (ต่อ Reviewer2 P5)
+  1. `PortAvailabilityScanner` เพิ่ม `public bool LastListingFailed { get; }` = true เมื่อ `finder.FindPorts()` ของการ `Scan()` ครั้งล่าสุดโยน (Scan ยังคืนรายการว่างตาม F8) ·
+     `FlashViewModel` เมื่อ `LastListingFailed` → คงรายการ fallback ของ K35.6 ไว้ ไม่ล้าง `PortChoices`/`SelectedPort` และแสดง `"Could not list serial ports."`
+  2. scanner อ่าน `miniActivePort()` ใหม่ทุกพอร์ตก่อนเปิด (ไม่ใช่ครั้งเดียวต่อ scan)
+  3. สแกนแล้ว `PickBoard` เป็น null (และ listing ไม่ล้ม) → `SelectedPort = null` → Flash กดไม่ได้
+  4. ระหว่าง `IsScanning` ปุ่ม Flash / Download & flash / Check online ปิด และพอร์ตที่จับตอนยืนยันเป็นพอร์ตที่ใช้ flash เสมอ (K44.14)
+  5. หน้า Flash ใช้ snapshot ของ `Find()` ที่จับ **ก่อน** แสดง `AskBusyPort` เป็น target ของ close/force (K44.3) ห้ามเรียก `Find()` ใหม่หลังผู้ใช้ตอบ
