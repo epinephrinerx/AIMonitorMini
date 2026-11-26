@@ -21,6 +21,19 @@ public sealed class FileLog(string path, long maxBytes = 1_048_576) : IDisposabl
             {
                 var line = $"{DateTimeOffset.Now:O} [{level}] {message}{(exception is null ? "" : " " + exception.GetType().Name)}{Environment.NewLine}";
                 var bytes = Encoding.UTF8.GetBytes(line);
+                if (bytes.Length > maxBytes)
+                {
+                    var textBudget = Math.Max(0, (int)Math.Min(int.MaxValue, maxBytes));
+                    var builder = new StringBuilder();
+                    var usedBytes = 0;
+                    foreach (var rune in line.EnumerateRunes())
+                    {
+                        if (usedBytes + rune.Utf8SequenceLength > textBudget) break;
+                        builder.Append(rune.ToString());
+                        usedBytes += rune.Utf8SequenceLength;
+                    }
+                    bytes = Encoding.UTF8.GetBytes(builder.ToString());
+                }
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
                 if (File.Exists(path) && new FileInfo(path).Length + bytes.Length > maxBytes)
                 {
