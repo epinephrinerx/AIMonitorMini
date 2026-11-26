@@ -29,7 +29,8 @@ public sealed class RefreshAllUseCaseSpecTests
     private static async Task<IReadOnlyDictionary<string, ProviderSnapshot>> Run(RefreshAllUseCase useCase)
     {
         using var cts = new CancellationTokenSource(Guard);
-        return await useCase.RefreshAsync(ProviderSnapshotRequest.Default, cts.Token);
+        // WaitAsync: a use case that never returns (hung client awaited forever) must fail the test, not hang it.
+        return await useCase.RefreshAsync(ProviderSnapshotRequest.Default, cts.Token).WaitAsync(Guard);
     }
 
     [Fact]
@@ -255,7 +256,7 @@ public sealed class RefreshAllUseCaseSpecTests
         var claude = P2FakeClient.Ok("claude");
         var openai = P2FakeClient.Ok("openai");
         var agy = P2FakeClient.Ok("agy");
-        var request = new ProviderSnapshotRequest(["agy"], "claude");
+        var request = new ProviderSnapshotRequest();
         var useCase = Create(claude, openai, agy);
 
         await useCase.RefreshAsync(request, CancellationToken.None);
@@ -292,5 +293,22 @@ public sealed class RefreshAllUseCaseSpecTests
 
         Assert.Equal(["agy"], result.Keys);
         Assert.Equal("agy", result["agy"].ProviderId);
+    }
+
+    [Fact]
+    public async Task Clients_excluded_by_the_request_are_absent_and_not_called()
+    {
+        var claude = P2FakeClient.Ok("claude");
+        var openai = P2FakeClient.Ok("openai");
+        var agy = P2FakeClient.Ok("agy");
+        var useCase = Create(claude, openai, agy);
+
+        var disabled = await useCase.RefreshAsync(new ProviderSnapshotRequest(["openai"]), CancellationToken.None);
+        var only = await useCase.RefreshAsync(new ProviderSnapshotRequest(onlyProviderId: "agy"), CancellationToken.None);
+
+        // SPEC K32.2: excluded clients are skipped and absent from the result.
+        Assert.Equal(["agy", "claude"], disabled.Keys.OrderBy(k => k, StringComparer.Ordinal));
+        Assert.Equal(["agy"], only.Keys);
+        Assert.Equal(0, openai.Calls);
     }
 }
