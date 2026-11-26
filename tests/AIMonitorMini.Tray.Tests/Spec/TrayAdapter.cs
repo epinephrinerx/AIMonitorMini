@@ -87,11 +87,20 @@ internal static class TrayAdapter
         /// <summary>When set, computes statuses from the snapshots passed in (e.g. AGY via snapshot).</summary>
         public Func<IReadOnlyDictionary<string, ProviderSnapshot>?, IReadOnlyList<LoginStatus>>? FromLatest { get; set; }
 
-        public Task<IReadOnlyList<LoginStatus>> GetStatusesAsync(IReadOnlyDictionary<string, ProviderSnapshot>? latest, CancellationToken ct)
+        /// <summary>When set, the call that sees it blocks until the gate completes (its result is taken at call time).</summary>
+        public TaskCompletionSource? Gate { get; set; }
+
+        public async Task<IReadOnlyList<LoginStatus>> GetStatusesAsync(IReadOnlyDictionary<string, ProviderSnapshot>? latest, CancellationToken ct)
         {
             Calls++;
             LatestArgs.Add(latest);
-            return Task.FromResult(FromLatest is null ? Statuses : FromLatest(latest));
+            var result = FromLatest is null ? Statuses : FromLatest(latest);
+            if (Gate is { } gate)
+            {
+                await gate.Task;
+            }
+
+            return result;
         }
     }
 
