@@ -58,6 +58,7 @@ public sealed class FirmwareFlasher
         ArgumentException.ThrowIfNullOrWhiteSpace(firmwareVersion);
 
         ISerialDisplayConnection? verifyConnection = null;
+        var suspendAttempted = false;
         try
         {
             if (string.IsNullOrWhiteSpace(esptoolPath) || !File.Exists(esptoolPath))
@@ -72,6 +73,7 @@ public sealed class FirmwareFlasher
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             try
             {
+                suspendAttempted = true;
                 var suspendTask = _displayFeed.SuspendAsync(suspendCts.Token);
                 var timeoutTask = _delay.DelayAsync(SuspendTimeout, timeoutCts.Token);
                 var completedTask = await Task.WhenAny(suspendTask, timeoutTask).ConfigureAwait(false);
@@ -174,7 +176,10 @@ public sealed class FirmwareFlasher
 
             try
             {
-                _displayFeed.Resume();
+                if (suspendAttempted)
+                {
+                    _displayFeed.Resume();
+                }
             }
             catch
             {
