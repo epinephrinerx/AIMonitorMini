@@ -439,3 +439,15 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   - Infrastructure `AIMonitorMini.Infrastructure.Logging.FileLog(string path, long maxBytes = 1 MB)` → T8 (หมุนเป็น `<path>.1` หนึ่งรุ่น)
   - `IFlashWindowOpener` (Tray) — P3 ใส่ตัวว่างไว้ · ตอนรวมกับ P4 จะผูกกับ `FlashWindowHost.ShowOrActivate`
   - Run key: `"<exe path>" --tray` (D6)
+
+## 18. คำตัดสินต่อคำถาม Test Author P3 (2026-11-26)
+
+- **K31**
+  1. `<display state>` ใน tooltip = ข้อความบรรทัด Display โดยตัด `Display: ` ออก (`Connected (COM5)`, `Searching...`, `Off`, `Paused (flashing)`)
+  2. `IDelay` = `AIMonitorMini.Application.Time.IDelay { Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken = default); }` (นิยามเดียวกับ P4 — ตอนรวมใช้ไฟล์เดียว)
+  3. ชื่อ member ที่ K29 ไม่ได้กำหนด ให้ WO2 เลือกแล้วรายงาน · `TrayMenuModel.Build` คืน `IReadOnlyList<string>`
+  4. callback refresh-provider เรียกเฉพาะแถวที่กด Log in แล้วเปลี่ยนเป็น SignedIn ระหว่างการตรวจทุก 5 s · Refresh/Activated ที่ไม่มี Log in และแถวที่ไม่ได้กด → ไม่เรียก
+  5. `FileLog` สร้างโฟลเดอร์แม่เอง · นับขนาดเป็นไบต์ UTF-8 · บรรทัดเดียวที่ยาวกว่า cap → หมุนไฟล์ก่อนแล้วเขียนบรรทัดนั้นตัดให้ไม่เกิน cap
+  6. `FirstRunLoginPrompt.ShouldOpen` กับรายการสถานะว่าง → true (ไม่มี SignedIn)
+  7. `StartupArgs.Parse` เทียบแบบไม่สนตัวพิมพ์ (`--FLASH` = `--flash`) แต่ต้องตรงทั้งคำ
+  8. Tray อ้าง Infrastructure ได้ (composition root ตาม §1) · Tray.Tests อ้าง Infrastructure ได้ถ้าจำเป็น
