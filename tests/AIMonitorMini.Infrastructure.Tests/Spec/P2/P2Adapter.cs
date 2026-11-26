@@ -47,6 +47,21 @@ internal static class P2Adapter
             codexExecutableLookup: () => env.PathDirectories
                 .Select(d => Path.Combine(d, "codex.exe")).FirstOrDefault(env.Files.Contains));
 
+    /// <summary>Default Codex locator (PATH + %LOCALAPPDATA%\OpenAI\Codexin) with an empty PATH.</summary>
+    public static ILoginStatusProvider CreateLoginProviderWithDefaultCodexLocator(ICodexOAuthReader codex)
+        => new LoginStatusProvider(
+            UserProfile,
+            new FakeClock(Now),
+            pathLookup: () => string.Empty,
+            claudeCredentialReader: new NullClaudeReader(),
+            codexOAuthReader: codex);
+
+    private sealed class NullClaudeReader : IClaudeCredentialReader
+    {
+        public Task<ClaudeCredentialReadResult> ReadAsync(string path, IClock clock, CancellationToken cancellationToken) =>
+            Task.FromResult(ClaudeCredentialReadResult.Missing(path));
+    }
+
     public static async Task<IReadOnlyDictionary<string, LoginStatus>> GetAll(
         ILoginStatusProvider provider, IReadOnlyDictionary<string, ProviderSnapshot>? latest = null)
     {
