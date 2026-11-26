@@ -1,0 +1,339 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Text;
+using AIMonitorMini.Application.Flashing;
+
+namespace AIMonitorMini.Tray.Flash;
+
+public sealed class FlashViewModel : INotifyPropertyChanged
+{
+    private readonly FlashDependencies _deps;
+    private readonly StringBuilder _logBuilder = new();
+    private readonly object _logGate = new();
+
+    private BundledFirmware? _bundled;
+    private OnlineFirmwareRelease? _onlineRelease;
+    private BoardPort? _selectedPort;
+    private string _bundledText = "Bundled firmware: None";
+    private string _onlineText = "Latest online: checking...";
+    private string _lastFlashedText = "Last flashed by Mini: Unknown";
+    private string? _portWarning;
+    private bool _showDriverLinks;
+    private bool _isFlashing;
+    private bool _isCheckingOnline;
+    private int _progressPercent;
+    private string _statusMessage = string.Empty;
+    private string _logText = string.Empty;
+
+    public FlashViewModel(FlashDependencies deps)
+    {
+        _deps = deps ?? throw new ArgumentNullException(nameof(deps));
+        Ports = new ObservableCollection<BoardPort>();
+        LoadInitialState();
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public ObservableCollection<BoardPort> Ports { get; }
+
+    public BoardPort? SelectedPort
+    {
+        get => _selectedPort;
+        set
+        {
+            if (SetField(ref _selectedPort, value))
+            {
+                OnPropertyChanged(nameof(CanFlashBundled));
+                OnPropertyChanged(nameof(CanFlashOnline));
+            }
+        }
+    }
+
+    public string BundledText
+    {
+        get => _bundledText;
+        private set => SetField(ref _bundledText, value);
+    }
+
+    public string OnlineText
+    {
+        get => _onlineText;
+        private set => SetField(ref _onlineText, value);
+    }
+
+    public string LastFlashedText
+    {
+        get => _lastFlashedText;
+        private set => SetField(ref _lastFlashedText, value);
+    }
+
+    public string? PortWarning
+    {
+        get => _portWarning;
+        private set => SetField(ref _portWarning, value);
+    }
+
+    public bool ShowDriverLinks
+    {
+        get => _showDriverLinks;
+        private set => SetField(ref _showDriverLinks, value);
+    }
+
+    public bool IsFlashing
+    {
+        get => _isFlashing;
+        private set
+        {
+            if (SetField(ref _isFlashing, value))
+            {
+                OnPropertyChanged(nameof(IsIdle));
+                OnPropertyChanged(nameof(CanFlashBundled));
+                OnPropertyChanged(nameof(CanFlashOnline));
+                OnPropertyChanged(nameof(CanCheckOnline));
+            }
+        }
+    }
+
+    public bool IsIdle => !IsFlashing;
+
+    public bool IsCheckingOnline
+    {
+        get => _isCheckingOnline;
+        private set
+        {
+            if (SetField(ref _isCheckingOnline, value))
+            {
+                OnPropertyChanged(nameof(CanCheckOnline));
+            }
+        }
+    }
+
+    public bool CanCheckOnline => !IsFlashing && !IsCheckingOnline;
+
+    public bool CanFlashBundled => !IsFlashing && SelectedPort is not null && _bundled is not null;
+
+    public bool CanFlashOnline =>
+        !IsFlashing &&
+        SelectedPort is not null &&
+        _onlineRelease is not null &&
+        (_bundled is null || _onlineRelease.Version.CompareTo(_bundled.Version) > 0);
+
+    public string FlashBundledButtonText =>
+        _bundled is not null ? $"Flash bundled {_bundled.Version.Tag}" : "Flash bundled";
+
+    public string FlashOnlineButtonText =>
+        _onlineRelease is not null ? $"Download & flash {_onlineRelease.Version.Tag}" : "Download & flash";
+
+    public bool ShowFlashOnlineButton =>
+        _onlineRelease is not null &&
+        (_bundled is null || _onlineRelease.Version.CompareTo(_bundled.Version) > 0);
+
+    public int ProgressPercent
+    {
+        get => _progressPercent;
+        private set => SetField(ref _progressPercent, value);
+    }
+
+    public string StatusMessage
+    {
+        get => _statusMessage;
+        private set => SetField(ref _statusMessage, value);
+    }
+
+    public string LogText
+    {
+        get => _logText;
+        private set => SetField(ref _logText, value);
+    }
+
+    public void RefreshPorts()
+    {
+        var found = _deps.PortFinder.FindPorts();
+        Ports.Clear();
+        foreach (var port in found)
+        {
+            Ports.Add(port);
+        }
+
+        var likely = found.Where(p => p.IsLikelyBoard).ToList();
+        SelectedPort = likely.Count > 0 ? likely[0] : null;
+        ShowDriverLinks = likely.Count == 0;
+        PortWarning = likely.Count switch
+        {
+            0 => BoardPortClassifier.NoBoardFoundMessage,
+            > 1 => BoardPortClassifier.MultipleBoardsWarningMessage,
+            _ => null,
+        };
+    }
+
+    public async Task CheckOnlineAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsCheckingOnline)
+        {
+            return;
+        }
+
+        IsCheckingOnline = true;
+        OnlineText = "Latest online: checking...";
+        try
+        {
+            var result = await _deps.Catalog.CheckOnlineAsync(_deps.AppVersion, cancellationToken);
+            if (result.Release is not null)
+            {
+                _onlineRelease = result.Release;
+                OnlineText = $"Latest online: {result.Release.Version.Tag}";
+            }
+            else
+            {
+                _onlineRelease = null;
+                OnlineText = $"Latest online: {result.ErrorMessage ?? "Unknown error"}";
+            }
+
+            OnPropertyChanged(nameof(ShowFlashOnlineButton));
+            OnPropertyChanged(nameof(FlashOnlineButtonText));
+            OnPropertyChanged(nameof(CanFlashOnline));
+        }
+        finally
+        {
+            IsCheckingOnline = false;
+        }
+    }
+
+    public async Task FlashBundledAsync(CancellationToken cancellationToken = default)
+    {
+        if (_bundled is null || SelectedPort is null)
+        {
+            return;
+        }
+
+        await RunFlashAsync(
+            SelectedPort.PortName,
+            _bundled.FilePath,
+            _bundled.Version.Tag,
+            cancellationToken);
+    }
+
+    public async Task DownloadAndFlashOnlineAsync(CancellationToken cancellationToken = default)
+    {
+        if (_onlineRelease is null || SelectedPort is null)
+        {
+            return;
+        }
+
+        IsFlashing = true;
+        ProgressPercent = 0;
+        StatusMessage = $"Downloading {_onlineRelease.Version.Tag}...";
+        AppendLog($"Downloading {_onlineRelease.AssetName}...");
+
+        try
+        {
+            var download = await _deps.Downloader.DownloadAsync(_onlineRelease, _deps.AppVersion, cancellationToken);
+            if (!download.Success || string.IsNullOrEmpty(download.FilePath))
+            {
+                StatusMessage = download.ErrorMessage ?? "Download failed.";
+                AppendLog(StatusMessage);
+                return;
+            }
+
+            await RunFlashCoreAsync(
+                SelectedPort.PortName,
+                download.FilePath,
+                _onlineRelease.Version.Tag,
+                cancellationToken);
+        }
+        finally
+        {
+            IsFlashing = false;
+        }
+    }
+
+    private async Task RunFlashAsync(
+        string portName,
+        string binPath,
+        string firmwareVersion,
+        CancellationToken cancellationToken)
+    {
+        IsFlashing = true;
+        ProgressPercent = 0;
+        try
+        {
+            await RunFlashCoreAsync(portName, binPath, firmwareVersion, cancellationToken);
+        }
+        finally
+        {
+            IsFlashing = false;
+        }
+    }
+
+    private async Task RunFlashCoreAsync(
+        string portName,
+        string binPath,
+        string firmwareVersion,
+        CancellationToken cancellationToken)
+    {
+        StatusMessage = $"Flashing {firmwareVersion} to {portName}...";
+        var esptoolPath = Path.Combine(_deps.InstallDirectory, "tools", "esptool", "esptool.exe");
+
+        var outcome = await _deps.Flasher.FlashAsync(
+            esptoolPath,
+            portName,
+            binPath,
+            firmwareVersion,
+            pct => ProgressPercent = pct,
+            AppendLog,
+            cancellationToken);
+
+        StatusMessage = outcome.Message;
+        AppendLog(outcome.Message);
+        if (outcome.Result == FlashResult.Succeeded)
+        {
+            ProgressPercent = 100;
+            LastFlashedText = $"Last flashed by Mini: {firmwareVersion}";
+        }
+    }
+
+    private void LoadInitialState()
+    {
+        _bundled = FirmwareCatalog.GetBundledFirmware(_deps.InstallDirectory);
+        BundledText = _bundled is not null
+            ? $"Bundled firmware: {_bundled.Version.Tag}"
+            : "Bundled firmware: None";
+        OnPropertyChanged(nameof(FlashBundledButtonText));
+        OnPropertyChanged(nameof(CanFlashBundled));
+
+        var settings = _deps.SettingsStore.Load();
+        LastFlashedText = string.IsNullOrWhiteSpace(settings.LastFlashedFirmware)
+            ? "Last flashed by Mini: Unknown"
+            : $"Last flashed by Mini: {settings.LastFlashedFirmware}";
+
+        RefreshPorts();
+    }
+
+    private void AppendLog(string line)
+    {
+        lock (_logGate)
+        {
+            _logBuilder.AppendLine(line);
+            LogText = _logBuilder.ToString();
+        }
+    }
+
+    private bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+        {
+            return false;
+        }
+
+        field = value;
+        OnPropertyChanged(propertyName);
+        return true;
+    }
+
+    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    }
+}
