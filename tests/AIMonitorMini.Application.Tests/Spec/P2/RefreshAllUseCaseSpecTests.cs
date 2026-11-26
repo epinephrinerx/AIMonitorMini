@@ -1,3 +1,4 @@
+using System.Reflection;
 using AIMonitorMini.Application.Providers;
 using AIMonitorMini.Domain;
 
@@ -380,5 +381,22 @@ public sealed class RefreshAllUseCaseSpecTests
         }));
 
         Assert.Equal(0, wrong); // SPEC K39.1 / K11: one timer, so no race that yields "Refresh failed".
+    }
+
+    [Fact]
+    public void Default_per_client_timeout_is_sixty_seconds()
+    {
+        var useCase = new RefreshAllUseCase([], new P2FakeClock(Now));
+
+        // SPEC V5/K25/K27: default 60 s. White-box on purpose (no 60 s real wait): the use case must hold exactly
+        // one TimeSpan of 60 s (field or property). K25 says the default is a ctor default, so also accept that.
+        const BindingFlags all = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var held = typeof(RefreshAllUseCase).GetFields(all).Where(f => f.FieldType == typeof(TimeSpan)).Select(f => (TimeSpan)f.GetValue(useCase)!)
+            .Concat(typeof(RefreshAllUseCase).GetProperties(all).Where(p => p.PropertyType == typeof(TimeSpan) && p.GetIndexParameters().Length == 0)
+                .Select(p => (TimeSpan)p.GetValue(useCase)!))
+            .ToList();
+
+        Assert.Contains(TimeSpan.FromSeconds(60), held);
+        Assert.DoesNotContain(TimeSpan.FromSeconds(30), held);
     }
 }

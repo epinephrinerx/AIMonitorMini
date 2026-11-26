@@ -93,14 +93,12 @@ public sealed class ProvidersSpecTests : IDisposable
         Assert.Empty(s.Meters);
         // SPEC V2: "snapshot Not connected": no error, Detection (if any) is NotConnected.
         Assert.Null(s.Error);
-        Assert.True(s.Detection is null || s.Detection.State == DetectionState.NotConnected);
-        // SPEC K2: the hint the user sees (K1 order) is exactly the Mini constant.
+        Assert.NotNull(s.Detection);
+        Assert.Equal(DetectionState.NotConnected, s.Detection!.State); // SPEC K32.1
+        // SPEC K2/K32.1: the hint the user sees (K1 order) is exactly the Mini constant, in every field.
         Assert.Equal(CodexHint, FirstNonEmptyReason(s));
         Assert.Equal(CodexHint, s.SetupHint);
-        if (s.Detection is { Hint.Length: > 0 })
-        {
-            Assert.Equal(CodexHint, s.Detection.Hint);
-        }
+        Assert.Equal(CodexHint, s.Detection.Hint);
 
         AssertCodexTextClean(s);
     }
@@ -116,12 +114,80 @@ public sealed class ProvidersSpecTests : IDisposable
         Assert.Equal("openai", s.ProviderId);
         Assert.Equal(DetectionState.Expired, s.Detection?.State); // SPEC D3 status Expired is fed by Detection
         Assert.Equal(CodexHint, s.SetupHint); // SPEC K2: "ทุก snapshot"
-        if (s.Detection is { Hint.Length: > 0 })
-        {
-            Assert.Equal(CodexHint, s.Detection.Hint); // SPEC K2: "ทุก Detection.Hint"
-        }
+        Assert.Equal(CodexHint, s.Detection!.Hint); // SPEC K2: "ทุก Detection.Hint"
+        // SPEC K30.3: 2.0 expired message, exact.
+        Assert.Equal("Codex login expired. Open Codex to refresh the login, then refresh here.", s.Error);
 
         AssertCodexTextClean(s);
+    }
+
+    // ---------------- K2 / K30.3 success and early-return snapshots ----------------
+
+    private const string RateLimitsJson =
+        """{"rateLimits":{"primary":{"usedPercent":30,"windowDurationMins":300,"resetsAt":2000000000}}}""";
+
+    private static CodexOAuthReadResult UsableCodexLogin() =>
+        CodexOAuthReadResult.Found(
+            new CodexOAuthCredential("codex-token-FAKE", P2Adapter.Now.AddHours(1), "user@example.com", "acct-1"),
+            @"C:\x\auth.json");
+
+    private sealed class FixedCodexReader(CodexOAuthReadResult result) : ICodexOAuthReader
+    {
+        public Task<CodexOAuthReadResult> ReadAsync(string path, IClock clock, CancellationToken cancellationToken) =>
+            Task.FromResult(result);
+    }
+
+    [Fact]
+    public async Task Codex_success_snapshot_carries_the_K2_hint_everywhere_and_a_clean_value_note()
+    {
+        var client = P2Adapter.CreateCodexClient(
+            new FixedCodexReader(UsableCodexLogin()),
+            () => @"C:\FakeCodex\codex.exe",
+            P2Adapter.Now,
+            P2Adapter.CreateLauncherReturning(RateLimitsJson));
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        Assert.True(s.Ok);
+        Assert.Equal(30, Assert.Single(s.Meters).Percent);
+        Assert.Equal(DetectionState.Connected, s.Detection!.State);
+        Assert.Equal(CodexHint, s.SetupHint); // SPEC K2: every snapshot
+        Assert.Equal(CodexHint, s.Detection.Hint); // SPEC K2: every Detection.Hint
+        // Neither the spec nor 2.0-as-ported fixes ValueNote's text (see report); require only that it is
+        // present and obeys K2/K30.10.
+        Assert.False(string.IsNullOrWhiteSpace(s.ValueNote));
+        AssertCodexTextClean(s);
+    }
+
+    [Fact]
+    public async Task Codex_signed_in_without_executable_uses_the_exact_2_0_message()
+    {
+        var client = P2Adapter.CreateCodexClient(new FixedCodexReader(UsableCodexLogin()), () => null, P2Adapter.Now);
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        // SPEC K30.3 (2.0 text, exact) + K2 for the hint fields.
+        Assert.Equal(
+            "Codex executable was not found. Install Codex CLI or the Codex desktop app, then restart this monitor.",
+            s.Error);
+        Assert.Equal(CodexHint, s.SetupHint);
+        Assert.Equal(CodexHint, s.Detection!.Hint);
+    }
+
+    [Fact]
+    public async Task Codex_with_no_quota_windows_uses_the_exact_spec_error()
+    {
+        var client = P2Adapter.CreateCodexClient(
+            new FixedCodexReader(UsableCodexLogin()),
+            () => @"C:\FakeCodex\codex.exe",
+            P2Adapter.Now,
+            P2Adapter.CreateLauncherReturning("{}"));
+
+        var s = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
+
+        // SPEC K30.3: error text when there is no window.
+        Assert.Equal("OpenAI returned no percentage quota windows for this account.", s.Error);
+        Assert.Equal(CodexHint, s.SetupHint);
     }
 
     // ---------------- V1 / V4 ----------------
