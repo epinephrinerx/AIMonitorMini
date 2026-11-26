@@ -1,4 +1,4 @@
-// Ported from AIMonitor 2.0 tests/AIMonitorMini.Domain.Tests/SeverityRulesTests.cs
+// Ported from AIMonitor 2.0 tests/AIMonitor.Domain.Tests/SeverityRulesTests.cs
 using AIMonitorMini.Domain;
 
 namespace AIMonitorMini.Domain.Tests;

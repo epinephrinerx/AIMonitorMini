@@ -417,3 +417,107 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   6. client throw `OperationCanceledException` โดยผู้เรียกไม่ได้ cancel และไม่ timeout → `Refresh failed`
   7. `request` ส่งต่อให้ client ทุกตัวตามเดิมไม่แก้
   8. Detail ของ SignedIn ไม่บังคับค่า (ต้องผ่าน G6 เท่านั้น)
+
+## 16. คำตัดสินระหว่างรวม P1 รอบ 2 (2026-11-26)
+
+- **K28** `DisplayFeed.Step()` เป็นตัวขับ loop สำหรับเทสต์ (production ใช้ `Start`) — ไม่รองรับการเรียก `Step` ซ้อนกันหลาย thread หรือพร้อมกับ loop ของ `Start` ·
+  "ทุกเมธอดเรียกจาก thread ใดก็ได้" (K10) หมายถึง `Configure`/`Publish`/`SuspendAsync`/`Resume`/`Dispose` ที่ถูกเรียกพร้อมกับ loop ตัวเดียว (Start หรือ Step จาก thread เดียว)
+
+## 17. API ของ P3 (Coding Owner, 2026-11-26)
+
+- **K29** ส่วนที่ต้องทดสอบได้โดยไม่เปิด UI แยกเป็นคลาสล้วนใน `AIMonitorMini.Tray` (namespace `AIMonitorMini.Tray.Presentation`):
+  - `CountdownFormatter.Format(DateTimeOffset? resetsAt, DateTimeOffset now)` → K8 (null → null)
+  - `TrayMenuModel.Build(IReadOnlyList<DisplayReading>, DisplayFeedState state, string? connectedPort, bool suspended, DateTimeOffset now)` → รายการบรรทัดของเมนูส่วน 1–2 ของ T4
+    (หัวข้อ provider, บรรทัด window `<Label>  <pct|-->%  · resets <countdown>` + ` (stale)`, บรรทัด `<Status>` เมื่อไม่มี window, บรรทัด `Display: ...` ตาม K12) ·
+    `<Label>` ใช้กฎเดียวกับ `t` ของ `DisplayFrame` · pct แสดงทศนิยม 0 ตำแหน่ง (ปัดแบบ `MidpointRounding.AwayFromZero`)
+  - `TooltipText.Build(DisplayFeedState, string? port, bool suspended)` → `AIMonitor Mini · <display state>` ตัดให้ ≤ 63 ตัวอักษร
+  - `RefreshIntervalMenu` → รายการ 60/180/300/900 + `Custom (<n> s)` ตาม K7
+  - `StartupArgs.Parse(string[])` → `{ OpenFlash: bool }` (T9: ไม่มี / `--tray` / `--flash`; อาร์กิวเมนต์อื่นไม่สนใจ)
+  - `FirstRunLoginPrompt.ShouldOpen(MiniSettings, IReadOnlyList<LoginStatus>)` → K4
+  - `LoginWindowViewModel` (T6) รับ `ILoginStatusProvider`, `ILoginLauncher`, `IClock`, `IDelay` และ callback "refresh provider นี้" · คุมการตรวจทุก 5 s นาน 10 นาที
+    หลังกด Log in (หยุดเมื่อ SignedIn แล้วเรียก callback ทันที) · ข้อความสถานะตาม T6 + `Couldn't check` (K3) · ข้อความ `Could not open a terminal.` (K16)
+  - Infrastructure `AIMonitorMini.Infrastructure.Logging.FileLog(string path, long maxBytes = 1 MB)` → T8 (หมุนเป็น `<path>.1` หนึ่งรุ่น)
+  - `IFlashWindowOpener` (Tray) — P3 ใส่ตัวว่างไว้ · ตอนรวมกับ P4 จะผูกกับ `FlashWindowHost.ShowOrActivate`
+  - Run key: `"<exe path>" --tray` (D6)
+
+## 18. คำตัดสินต่อคำถาม Test Author P3 (2026-11-26)
+
+- **K31**
+  1. `<display state>` ใน tooltip = ข้อความบรรทัด Display โดยตัด `Display: ` ออก (`Connected (COM5)`, `Searching...`, `Off`, `Paused (flashing)`)
+  2. `IDelay` = `AIMonitorMini.Application.Time.IDelay { Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken = default); }` (นิยามเดียวกับ P4 — ตอนรวมใช้ไฟล์เดียว)
+  3. ชื่อ member ที่ K29 ไม่ได้กำหนด ให้ WO2 เลือกแล้วรายงาน · `TrayMenuModel.Build` คืน `IReadOnlyList<string>`
+  4. callback refresh-provider เรียกเฉพาะแถวที่กด Log in แล้วเปลี่ยนเป็น SignedIn ระหว่างการตรวจทุก 5 s · Refresh/Activated ที่ไม่มี Log in และแถวที่ไม่ได้กด → ไม่เรียก
+  5. `FileLog` สร้างโฟลเดอร์แม่เอง · นับขนาดเป็นไบต์ UTF-8 · บรรทัดเดียวที่ยาวกว่า cap → หมุนไฟล์ก่อนแล้วเขียนบรรทัดนั้นตัดให้ไม่เกิน cap
+  6. `FirstRunLoginPrompt.ShouldOpen` กับรายการสถานะว่าง → true (ไม่มี SignedIn)
+  7. `StartupArgs.Parse` เทียบแบบไม่สนตัวพิมพ์ (`--FLASH` = `--flash`) แต่ต้องตรงทั้งคำ
+  8. Tray อ้าง Infrastructure ได้ (composition root ตาม §1) · Tray.Tests อ้าง Infrastructure ได้ถ้าจำเป็น
+
+## 19. คำตัดสินต่อ Reviewer1/Reviewer2 P2 (2026-11-26)
+
+- **K30** — หลักใหญ่: โค้ด provider ต้อง **คัดลอก** จาก 2.0 แล้วตัดเฉพาะส่วนที่ spec สั่งตัด (G3) ห้ามเขียนใหม่
+  1. `ClaudeLiveQuotaClient`: คืน `FetchUsageAsync`, `ReadResponseBodyAsync` (stream + cap ระหว่างอ่าน), `HandleErrorResponse`, `RateLimitMessage`, ข้อความ error,
+     `unauthorized`, `ThrowIfCancellationRequested` และการตรวจ timeout ของ 2.0 ทุกบรรทัด · ตัดแค่ transcript/history/admin
+  2. `CodexQuotaMapper`: คัดลอกจาก 2.0 ทั้งไฟล์ (รวม ValueKind guard, IsNullOrEmpty, fallback limit id, InvariantCulture, `(long)` duration) · ตัดเฉพาะส่วนที่สร้าง stats/history
+  3. `OpenAiLiveQuotaClient`: เส้นทาง Codex ของ 2.0 ตรงตัว — ส่ง `ex.Message`/`ex.Unauthorized` ต่อ, error เมื่อไม่มี window (`OpenAI returned no percentage quota windows for this account.`),
+     ข้อความไม่พบ executable, ข้อความหมดอายุของ 2.0, รับ `userProfileDirectory` ทาง constructor · ข้อยกเว้นเดียวคือ SetupHint/Detection.Hint ใช้ข้อความ K2
+  4. namespace ของไฟล์ที่ port ใช้ตาม 2.0 ตรงตัว (`...Providers.OpenAi` หรือ `...Providers.OpenAI` ตามที่ 2.0 ประกาศในไฟล์นั้น) — K25 ชื่อ namespace เป็นค่าโดยประมาณ
+  5. แก้ mojibake (UTF-8 ซ้อน) ทุกไฟล์ รวมชื่อ window ของ AGY (`·` ต้องเป็น U+00B7 ตัวเดียว) · ใส่หัว `// Ported from AIMonitor 2.0 <path>` ทุกไฟล์ที่ port
+  6. `RefreshAllUseCase`: รอผลแต่ละ client ด้วย `WaitAsync(timeout)` ที่ไม่ขึ้นกับ client เคารพ token · ครบเวลา → `Timed out` ทันทีและทิ้งผลที่มาช้า ·
+     caller cancel → throw `OperationCanceledException` แม้ client ไม่เคารพ token · ตรวจ caller token อีกครั้งก่อนคืนผล
+  7. `LoginCommandLine.Build`: allowlist argument ตาม K27.3 (นอกนั้น null) · `ConsoleLoginLauncher.TryLaunch(null)` → false ไม่ throw
+  8. `LoginStatusProvider`: หา Codex ด้วย `CodexExecutableLocator` (รวม `%LOCALAPPDATA%\OpenAI\Codex\bin`) · ข้าม PATH entry ที่ไม่ใช่ absolute (แบบ `AgyUsageRunner`) ·
+     ไม่ใช่ SignedIn + ไม่พบเครื่องมือ → `ToolMissing` เสมอ (รวม Expired) · Detail ของ ToolMissing ระบุชื่อ: `Claude Code CLI (claude) was not found.` /
+     `Codex CLI (codex) was not found.` / `AGY CLI (agy) was not found.` · AGY: `snapshot.Ok` → SignedIn แม้ Detection null · Detail ของ AGY รับเฉพาะข้อความที่รู้จัก
+     (ค่าคงที่ใน `AgyQuotaClient`, `Refresh failed`, `Timed out`) นอกนั้นใช้ `AgyQuotaClient.ActionableError` · ToolMissing ไม่ใช้ Detail จาก snapshot เก่า
+  9. port เทสต์ 2.0 ที่ครอบโค้ดที่เก็บไว้ (G4): `ClaudeLiveQuotaClientTests`, `CodexQuotaMapperTests`, `OpenAiLiveQuotaClientTests`, `AgyQuotaTests`, เทสต์ credential และ JSON-RPC —
+     ตัดเฉพาะเคสของฟีเจอร์ที่ตัด
+  10. `DetectionInfo.Account` ห้ามแสดงที่ใดใน Mini (P3 ห้ามนำไปใช้)
+
+## 20. คำตัดสินต่อ triage ของ Test Author P2 (2026-11-26)
+
+- **K32**
+  1. Codex ไม่มี login → `Error = null`, configured false, Detection `NotConnected` + Hint = ข้อความ K2 (เพื่อให้ K1 แสดงข้อความ K2 บนจอ) — ยกเว้นจาก K30.3
+  2. `RefreshAllUseCase` ข้าม client ที่ถูกตัดด้วย `DisabledProviders`/`OnlyProviderId` ได้ (ไม่อยู่ในผลลัพธ์) · K27.7 ใช้กับ client ที่ถูกเรียก
+  3. literal `ApiKey` ใน `OpenAiCredentialKind` และ comment ที่อ้าง `OpenAiApiKeyCandidate` ให้ตัดออก (เป็นส่วนของ API key ที่ถูกตัด) ถ้า compile ได้
+  4. namespace ตาม K30.4 (ตาม 2.0 ตรงตัว) — เทสต์ปรับตาม
+
+## 21. คำตัดสินต่อ Test Author / Reviewer1 P3 (2026-11-26)
+
+- **K33**
+  1. `IDelay` ใช้ `AIMonitorMini.Application.Time.IDelay` (K31.2) ไฟล์ `src/AIMonitorMini.Application/Time/IDelay.cs` เนื้อหาตรงกับของ P4 ทุกไบต์ · `SystemDelay` อยู่ Infrastructure/Time
+  2. `LoginWindowViewModel` ต้องเปิดเผยต่อแถว: `StatusText` (T6 + `Couldn't check` สำหรับ Unknown), `Hint` (ข้อความคงที่ของ T6 หรือ `Install <tool> and make sure it is on PATH.`
+     สำหรับ ToolMissing โดย `<tool>` = `Claude Code` / `Codex` / `AGY`), `Detail` (ค่าของ provider ไม่ถูกแทน), `CanLogIn` — หน้าต่าง WPF แค่แสดงค่าเหล่านี้
+  3. ViewModel รับ `Func<IReadOnlyDictionary<string, ProviderSnapshot>>` สำหรับ snapshot ล่าสุด และส่งเข้า `GetStatusesAsync` ทุกครั้ง (รวมตอน poll) — AGY จึงเปลี่ยนสถานะได้ ·
+     K4 ตรวจหลัง refresh รอบแรกจบแล้วเท่านั้น
+  4. หน้าต่าง Login re-render ทุกครั้งที่ VM เปลี่ยน (PropertyChanged) — รวมข้อความ `Could not open a terminal.` และแถวที่เปลี่ยนเป็น SignedIn ระหว่าง poll
+  5. refresh มีได้ทีละรอบ (gate): timer/`Refresh now`/เปลี่ยน interval/callback หลัง sign-in ขณะมีรอบกำลังทำ → จองไว้หนึ่งรอบ ทำต่อทันทีเมื่อรอบเดิมจบ (ไม่ซ้อน)
+  6. callback หลัง sign-in: refresh provider นั้น แล้ว **รวม** ผลเข้ากับ snapshot เดิมของ provider อื่น → Build+Publish+อัปเดตเมนู/tooltip
+  7. เมนู tray สร้างใหม่ตอน `Opening` (สถานะจอ, รายชื่อพอร์ต, countdown ปัจจุบัน) · ห้าม dispose เมนูที่เปิดอยู่ · dispose เมนูเก่าทุกครั้งที่แทน · tooltip อัปเดตเมื่อ state ของ feed เปลี่ยน (ตรวจทุก 2 s ได้)
+  8. tooltip ตอนเริ่มใช้ `TooltipText.Build` (ไม่มีข้อความ hard-code)
+  9. `FileLog`: บรรทัดที่ยาวเกิน cap → หมุนแล้วเขียนตัดให้ไฟล์ ≤ cap (K31.5)
+  10. กด Log in ซ้ำได้: เปิด terminal ใหม่และเริ่มนับ 10 นาทีใหม่
+  11. exception ในการตรวจ first-run หลัง tray ขึ้นแล้ว → log และทำงานต่อ ไม่ Shutdown · handler ของ single-instance ใช้ `Dispatcher.BeginInvoke` · การเปิด Flash ซ้ำต้อง idempotent
+- **K34** (เพิ่มจาก Reviewer2 P3)
+  1. ห้ามมี warning ใด (เช่น CS1998 async ที่ไม่มี await) — G8
+  2. instance ที่สองกับ `--flash`: เมื่อ set EventWaitHandle สำเร็จให้จบทันที ไม่ส่ง pipe ซ้ำ · รวมทั้งหมดต้องจบภายใน 5 s (K12)
+  3. callback refresh-provider เรียกเฉพาะเมื่อสถานะ **เปลี่ยน** จากไม่ใช่ SignedIn เป็น SignedIn ระหว่าง poll (แถวที่ SignedIn อยู่แล้วตอนกด Log in → ไม่เรียก)
+
+## 22. คำตัดสินต่อ Reviewer1 P4 (2026-11-26)
+
+- **K35**
+  1. `build_installer.ps1` ต้องมี UTF-8 BOM **หนึ่งชุด** เท่านั้น และ parse ผ่านทั้ง Windows PowerShell 5.1 และ pwsh 7
+  2. อ่าน `VersionPrefix` ให้ทำงานใต้ `Set-StrictMode -Version Latest` (เลือก PropertyGroup ที่มี `VersionPrefix`)
+  3. publish ใส่ `-p:IncludeNativeLibrariesForSelfExtract=true` ให้ portable exe ทำงานเดี่ยวได้ · portable ไม่มี esptool/firmware — หน้าต่าง Flash ของ portable
+     แสดง `esptool.exe is missing. Reinstall AIMonitor Mini.` / ไม่มี bundled firmware ตามกฎเดิม (ยังตรวจออนไลน์ได้)
+  4. ตรวจ prefix ของ K6 กับ `new Uri(url).AbsoluteUri` หลัง normalize (dot segment / `%2e%2e`) ทั้ง catalog และ downloader
+  5. `FirmwareDownloader` ไม่ throw ยกเว้นผู้เรียก cancel: timeout ของ HttpClient, IO/permission ของ cache/โฟลเดอร์ → `Download failed: <สาเหตุสั้น>` · การอ่าน body มี timeout รวม 120 s ·
+     handler ของหน้าต่าง Flash ทุกตัวจับ exception (แสดงข้อความ + log ไม่ crash)
+  6. WMI ล้ม → รายการพอร์ตว่าง + ข้อความ `Could not list serial ports.` · หน้าต่าง Flash ยังเปิดได้และ Flash bundled ได้เมื่อผู้ใช้เลือกพอร์ตเอง (พิมพ์/เลือกจาก SerialPort.GetPortNames)
+  7. ระหว่าง Check online ปิดปุ่ม Download & flash · DownloadAndFlash จับ release ไว้ในตัวแปร local ตั้งแต่เริ่ม
+  8. verify port ต้องถูกปิดทุกกรณีรวม cancel (ก่อน Resume)
+  9. asset ต้องชื่อ `aimonitor-cyd-<tag_name ตามตัวอักษร>.bin` · tag ห้ามมีช่องว่าง · `tag_name` ไม่ใช่ string → `Latest release has no firmware file`
+  10. digest ต้องขึ้นต้นด้วย `sha256:` ตัวเล็ก ตามด้วย 64 hex พอดี (ไม่ trim) — hex เทียบไม่สนตัวพิมพ์
+  11. timeout 180 s ของ `EsptoolProcessRunner` รับจาก constructor (ค่าเริ่ม 180 s) เพื่อทดสอบได้
+  12. ปุ่ม Copy log ปิดระหว่าง flash · Clipboard/Process.Start ห่อ try/catch
+  13. `.iss` uninstall: `taskkill /F /T /IM AIMonitorMini.exe` และ `taskkill /F /IM esptool.exe` ที่อยู่ใต้ `{app}` · ลบค่า Run `AIMonitorMini` ของ HKCU ตอน uninstall ใน `[Code]`
+      (ไม่ใช่ `[Registry]` — installer ยังห้ามเขียน Run key)

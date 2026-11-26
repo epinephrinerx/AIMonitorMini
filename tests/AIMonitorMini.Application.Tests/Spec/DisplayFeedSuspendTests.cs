@@ -153,7 +153,7 @@ public sealed class DisplayFeedSuspendTests
         Assert.Equal(["COM5", "COM5"], _port.Opened);
         Assert.Equal(DisplayFeedState.Connected, feed.State);
         Assert.Equal("COM5", feed.ConnectedPort);
-        Assert.Equal(2, device.Connections.Count);
+        Assert.Equal(2, device.ConnectionsOpened);
     }
 
     [Fact]
@@ -358,10 +358,11 @@ public sealed class DisplayFeedSuspendTests
     }
 
     [Fact]
-    public async Task AfterDispose_ResumeAndConfigure_DoNothing()
+    public async Task AfterDispose_ResumeAndConfigure_DoNothing_WhileSuspended()
     {
-        // SPEC K10: "Resume/Configure after Dispose do nothing" (and do not throw).
+        // SPEC K10: "Resume/Configure after Dispose do nothing" (and do not throw). Observed through Step().
         _port.Add("COM5", Pong);
+        var other = _port.Add("COM7", Pong);
         var feed = CreateFeed();
         ConnectOn(feed);
         await SuspendAndPump(feed);
@@ -371,35 +372,136 @@ public sealed class DisplayFeedSuspendTests
         var error = Record.Exception(() =>
         {
             feed.Resume();
-            feed.Configure(true, "COM5");
+            feed.Configure(true, "COM7");
+            feed.Publish(B);
+            feed.Step();
         });
 
         Assert.Null(error);
         Assert.Equal(opens, _port.Opened.Count);
+        Assert.Equal(0, other.ConnectionsOpened);
+        Assert.Equal(DisplayFeedState.Off, feed.State);
+        Assert.Null(feed.ConnectedPort);
+    }
+
+    [Fact]
+    public void AfterDispose_ConfigureAndPublish_DoNothing_WhenNotSuspended()
+    {
+        // SPEC K10 (stronger variant: no suspend depth to hide behind): a connected feed is disposed, then
+        // Configure to another port + Publish + Step must open nothing and send nothing.
+        var first = _port.Add("COM5", Pong);
+        var second = _port.Add("COM7", Pong);
+        var feed = CreateFeed();
+        ConnectOn(feed, "COM5");
+        feed.Dispose();
+        Assert.Equal(0, first.OpenConnections); // Dispose closed the connection
+        var opens = _port.Opened.Count; // 1
+
+        feed.Configure(true, "COM7");
+        feed.Publish(B);
+        _clock.UtcNow = Start.AddSeconds(100);
+        feed.Step();
+
+        Assert.Equal(1, opens);
+        Assert.Equal(opens, _port.Opened.Count);
+        Assert.Equal(0, second.ConnectionsOpened);
+        Assert.Equal([A(Start)], first.Frames);
         Assert.Equal(DisplayFeedState.Off, feed.State);
     }
 
     [Fact]
-    public async Task Methods_AreSafeToCallFromManyThreads()
+    public async Task Methods_AreSafeToCallConcurrently_WithOneBackgroundLoop()
     {
-        // SPEC K10: "every method may be called from any thread (internal lock)". Failure mode: exception/deadlock.
-        _port.Add("COM5", Pong);
-        using var feed = CreateFeed();
-        ConnectOn(feed);
+        // SPEC K10 + K28: Configure/Publish/SuspendAsync/Resume/Dispose may be called from any thread concurrently with
+        // ONE loop (Start). Step() is a single-threaded test driver and is NOT called here. Asserts: no exception, no
+        // deadlock (bounded), at most one connection open at a time, balanced Resume -> Connected with exactly one
+        // open connection, and 0 open after Dispose.
+        var device = _port.Add("COM5", Pong);
+        var feed = CreateFeed();
+        feed.Start();
+        feed.Configure(true, "COM5");
+        feed.Publish(A);
 
-        var work = Enumerable.Range(0, 8).Select(i => Task.Run(() =>
+        var suspends = 0;
+        var maxOpen = 0;
+        using var stop = new CancellationTokenSource();
+        var sampler = Task.Run(() =>
         {
-            for (var n = 0; n < 500; n++)
+            while (!stop.IsCancellationRequested)
             {
-                feed.Configure(true, n % 2 == 0 ? "COM5" : "auto");
-                feed.Publish(B);
+                maxOpen = Math.Max(maxOpen, device.OpenConnections);
                 _ = feed.State;
                 _ = feed.ConnectedPort;
-                feed.Resume(); // depth 0 -> no-op
             }
-        }));
+        });
 
-        await Task.WhenAll(work).WaitAsync(TimeSpan.FromSeconds(30));
+        var workers = Enumerable.Range(0, 6).Select(w => Task.Run(async () =>
+        {
+            for (var n = 0; n < 150; n++)
+            {
+                switch ((n + w) % 6)
+                {
+                    case 0:
+                        feed.Configure(true, n % 2 == 0 ? "COM5" : "auto");
+                        break;
+                    case 1:
+                        feed.Publish(B);
+                        break;
+                    case 2:
+                        Interlocked.Increment(ref suspends);
+                        using (var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(20)))
+                        {
+                            try
+                            {
+                                await feed.SuspendAsync(cts.Token);
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                // allowed: depth still counts
+                            }
+                        }
+
+                        break;
+                    case 3:
+                        feed.Resume();
+                        break;
+                    case 4:
+                        _clock.UtcNow = _clock.UtcNow.AddSeconds(1);
+                        feed.Publish(A);
+                        break;
+                    default:
+                        _ = feed.State;
+                        break;
+                }
+            }
+        })).ToArray();
+
+        await Task.WhenAll(workers).WaitAsync(TimeSpan.FromSeconds(60)); // no exception, no deadlock
+
+        // Balance every Suspend that was ever issued (extra Resumes at depth 0 are no-ops, K10), then re-enable.
+        for (var i = 0; i < suspends + 1; i++)
+        {
+            feed.Resume();
+        }
+
+        feed.Configure(true, "COM5");
+        feed.Publish(now => "final@" + now.ToUnixTimeSeconds());
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (feed.State != DisplayFeedState.Connected && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(10); // the single background loop does the connecting
+        }
+
+        Assert.Equal(DisplayFeedState.Connected, feed.State);
+        Assert.Equal("COM5", feed.ConnectedPort);
+        Assert.Equal(1, device.OpenConnections);
+
+        feed.Dispose();
+        stop.Cancel();
+        await sampler.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(maxOpen <= 1, $"{maxOpen} connections were open at once");
+        Assert.Equal(0, device.OpenConnections);
+        Assert.Equal(DisplayFeedState.Off, feed.State);
     }
 
     [Fact]
