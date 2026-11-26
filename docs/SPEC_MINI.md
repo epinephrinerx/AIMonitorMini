@@ -422,3 +422,20 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
 
 - **K28** `DisplayFeed.Step()` เป็นตัวขับ loop สำหรับเทสต์ (production ใช้ `Start`) — ไม่รองรับการเรียก `Step` ซ้อนกันหลาย thread หรือพร้อมกับ loop ของ `Start` ·
   "ทุกเมธอดเรียกจาก thread ใดก็ได้" (K10) หมายถึง `Configure`/`Publish`/`SuspendAsync`/`Resume`/`Dispose` ที่ถูกเรียกพร้อมกับ loop ตัวเดียว (Start หรือ Step จาก thread เดียว)
+
+## 17. API ของ P3 (Coding Owner, 2026-11-26)
+
+- **K29** ส่วนที่ต้องทดสอบได้โดยไม่เปิด UI แยกเป็นคลาสล้วนใน `AIMonitorMini.Tray` (namespace `AIMonitorMini.Tray.Presentation`):
+  - `CountdownFormatter.Format(DateTimeOffset? resetsAt, DateTimeOffset now)` → K8 (null → null)
+  - `TrayMenuModel.Build(IReadOnlyList<DisplayReading>, DisplayFeedState state, string? connectedPort, bool suspended, DateTimeOffset now)` → รายการบรรทัดของเมนูส่วน 1–2 ของ T4
+    (หัวข้อ provider, บรรทัด window `<Label>  <pct|-->%  · resets <countdown>` + ` (stale)`, บรรทัด `<Status>` เมื่อไม่มี window, บรรทัด `Display: ...` ตาม K12) ·
+    `<Label>` ใช้กฎเดียวกับ `t` ของ `DisplayFrame` · pct แสดงทศนิยม 0 ตำแหน่ง (ปัดแบบ `MidpointRounding.AwayFromZero`)
+  - `TooltipText.Build(DisplayFeedState, string? port, bool suspended)` → `AIMonitor Mini · <display state>` ตัดให้ ≤ 63 ตัวอักษร
+  - `RefreshIntervalMenu` → รายการ 60/180/300/900 + `Custom (<n> s)` ตาม K7
+  - `StartupArgs.Parse(string[])` → `{ OpenFlash: bool }` (T9: ไม่มี / `--tray` / `--flash`; อาร์กิวเมนต์อื่นไม่สนใจ)
+  - `FirstRunLoginPrompt.ShouldOpen(MiniSettings, IReadOnlyList<LoginStatus>)` → K4
+  - `LoginWindowViewModel` (T6) รับ `ILoginStatusProvider`, `ILoginLauncher`, `IClock`, `IDelay` และ callback "refresh provider นี้" · คุมการตรวจทุก 5 s นาน 10 นาที
+    หลังกด Log in (หยุดเมื่อ SignedIn แล้วเรียก callback ทันที) · ข้อความสถานะตาม T6 + `Couldn't check` (K3) · ข้อความ `Could not open a terminal.` (K16)
+  - Infrastructure `AIMonitorMini.Infrastructure.Logging.FileLog(string path, long maxBytes = 1 MB)` → T8 (หมุนเป็น `<path>.1` หนึ่งรุ่น)
+  - `IFlashWindowOpener` (Tray) — P3 ใส่ตัวว่างไว้ · ตอนรวมกับ P4 จะผูกกับ `FlashWindowHost.ShowOrActivate`
+  - Run key: `"<exe path>" --tray` (D6)
