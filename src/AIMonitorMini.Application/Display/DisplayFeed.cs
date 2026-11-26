@@ -399,6 +399,7 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
         if (suspended)
         {
             CloseConnection(DisplayFeedState.Off);
+            DrainPendingEvents();
             CompleteSuspendWaiters();
             return;
         }
@@ -421,6 +422,7 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
         if (suspended)
         {
             CloseConnection(DisplayFeedState.Off);
+            DrainPendingEvents();
             CompleteSuspendWaiters();
             return;
         }
@@ -428,6 +430,7 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
         if (!enabled)
         {
             CloseConnection(DisplayFeedState.Off);
+            DrainPendingEvents();
             return;
         }
 
@@ -443,6 +446,7 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
         if (needsDisconnectForPortChange)
         {
             CloseConnection(DisplayFeedState.Searching);
+            DrainPendingEvents();
             needsConnect = true;
         }
 
@@ -524,6 +528,7 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
             {
                 SafeDispose(connection);
                 CloseConnection(DisplayFeedState.Off);
+                DrainPendingEvents();
                 CompleteSuspendWaiters();
                 return;
             }
@@ -582,6 +587,7 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
         {
             // Cable pulled, port taken or driver gone: drop it and look again later.
             CloseConnection(DisplayFeedState.Searching);
+            DrainPendingEvents();
             lock (_gate)
             {
                 _nextAttempt = now + RetryInterval;
@@ -896,6 +902,7 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
         }
 
         CloseConnection(DisplayFeedState.Off);
+        DrainPendingEvents();
         CompleteSuspendWaiters();
         _stop.Dispose();
         _wake.Dispose();
