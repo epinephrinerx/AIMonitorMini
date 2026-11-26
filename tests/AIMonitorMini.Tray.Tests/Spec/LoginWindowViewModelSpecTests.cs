@@ -1,4 +1,5 @@
 using AIMonitorMini.Application.Login;
+using AIMonitorMini.Domain;
 using static AIMonitorMini.Tray.Tests.Spec.TrayAdapter;
 
 namespace AIMonitorMini.Tray.Tests.Spec;
@@ -54,15 +55,15 @@ public sealed class LoginWindowViewModelSpecTests
     }
 
     [Theory]
-    [InlineData("claude")]
-    [InlineData("openai")]
-    [InlineData("agy")]
-    public async Task Hint_ToolMissing_IsInstallHint(string id)
+    [InlineData("claude", "Claude Code")]
+    [InlineData("openai", "Codex")]
+    [InlineData("agy", "AGY")]
+    public async Task Hint_ToolMissing_IsInstallHint_AndDetailIsKept(string id, string tool)
     {
-        var h = Harness(Status(id, LoginState.ToolMissing, "x", null));
+        var h = Harness(Status(id, LoginState.ToolMissing, "provider detail", null));
         await h.RefreshAsync();
-        // SPEC T6: `Install <tool> and make sure it is on PATH.`
-        Assert.Matches(@"^Install \S.* and make sure it is on PATH\.$", h.RowOf(id).Hint);
+        Assert.Equal($"Install {tool} and make sure it is on PATH.", h.RowOf(id).Hint); // SPEC T6 + K33.2
+        Assert.Equal("provider detail", h.RowOf(id).Detail);                            // K33.2: Detail not replaced
     }
 
     // ---------- Log in button ----------
@@ -148,7 +149,7 @@ public sealed class LoginWindowViewModelSpecTests
         await h.LogInAsync("claude");
 
         Assert.Equal(["claude"], h.Refreshed);                          // SPEC T6/K29: callback once, for that provider id
-        Assert.Equal(LoginState.SignedIn, h.RowOf("claude").State);
+        Assert.Equal("Signed in", h.RowOf("claude").StatusText);
         Assert.InRange(h.Delay.Requested.Count, signedInAfterDelay, signedInAfterDelay + 1); // SPEC T6: polling stopped on SignedIn
         var calls = h.Provider.Calls;
         await Task.Delay(100);
@@ -184,7 +185,7 @@ public sealed class LoginWindowViewModelSpecTests
         await h.RefreshAsync();
 
         Assert.Equal(calls + 1, h.Provider.Calls);                       // SPEC T6: Refresh -> re-check
-        Assert.Equal(LoginState.SignedIn, h.RowOf("claude").State);
+        Assert.Equal("Signed in", h.RowOf("claude").StatusText);
         Assert.Empty(h.Delay.Requested);                                 // no polling without Log in
     }
 
@@ -219,5 +220,66 @@ public sealed class LoginWindowViewModelSpecTests
         await h.LogInAsync("claude");
 
         Assert.Equal(["claude"], h.Refreshed); // SPEC K31.4: only the row whose Log in was pressed; openai never
+    }
+
+    // ---------- K33.3 snapshots ----------
+
+    [Fact]
+    public async Task EveryCheck_PassesTheSnapshotFuncResult_IncludingPolls()
+    {
+        var h = Harness(Status("claude", LoginState.NotSignedIn, "x", ClaudeCmd));
+        h.Snapshots["claude"] = new ProviderSnapshot("claude");
+        await h.RefreshAsync();
+        await h.LogInAsync("claude");
+
+        Assert.True(h.Provider.LatestArgs.Count > 100);
+        Assert.All(h.Provider.LatestArgs, a => Assert.Same(h.Snapshots, a)); // SPEC K33.3: every check, polls included
+    }
+
+    [Fact]
+    public async Task Agy_BecomesSignedIn_ThroughSnapshots_DuringPolling_AndTriggersCallback()
+    {
+        var h = new LoginHarness();
+        var agyCmd = new LoginCommand(@"C:\Tools\agy.exe", []);
+        h.Provider.FromLatest = latest => [Status("agy", latest is not null && latest.ContainsKey("agy") ? LoginState.SignedIn : LoginState.NotSignedIn, "d", agyCmd)];
+        h.Delay.OnDelay = n =>
+        {
+            if (n == 2) h.Snapshots["agy"] = new ProviderSnapshot("agy", configured: true);
+        };
+        await h.RefreshAsync();
+
+        await h.LogInAsync("agy");
+
+        Assert.Equal("Signed in", h.RowOf("agy").StatusText); // SPEC K33.3: AGY can change state via snapshots
+        Assert.Equal(["agy"], h.Refreshed);
+    }
+
+    // ---------- K33.10 relogin, K34.3 transition ----------
+
+    [Fact]
+    public async Task LogInAgain_AfterWindowEnded_RelaunchesAndStartsNewTenMinuteWindow()
+    {
+        var h = Harness(Status("claude", LoginState.NotSignedIn, "x", ClaudeCmd));
+        await h.RefreshAsync();
+        await h.LogInAsync("claude");
+        var firstDelays = h.Delay.Requested.Count;
+        Assert.InRange(firstDelays, 119, 121);
+
+        await h.LogInAsync("claude");
+
+        Assert.Equal(2, h.Launcher.Launched.Count);                          // SPEC K33.10: new terminal
+        Assert.InRange(h.Delay.Requested.Count - firstDelays, 119, 121);    // a fresh 10-minute window
+    }
+
+    [Fact]
+    public async Task LogInAgain_AfterSignedIn_RelaunchesWithoutCallbackForUnchangedState()
+    {
+        var h = Harness(Status("claude", LoginState.SignedIn, "ok", ClaudeCmd));
+        await h.RefreshAsync();
+
+        await h.LogInAsync("claude");
+
+        Assert.Single(h.Launcher.Launched);   // SPEC K27.4: SignedIn rows may still Log in
+        Assert.Empty(h.Refreshed);            // SPEC K34.3: callback only on a transition to SignedIn
     }
 }

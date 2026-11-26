@@ -72,10 +72,17 @@ internal static class TrayAdapter
 
         public int Calls { get; private set; }
 
+        /// <summary>The `latest` argument of every GetStatusesAsync call, in order.</summary>
+        public List<IReadOnlyDictionary<string, ProviderSnapshot>?> LatestArgs { get; } = [];
+
+        /// <summary>When set, computes statuses from the snapshots passed in (e.g. AGY via snapshot).</summary>
+        public Func<IReadOnlyDictionary<string, ProviderSnapshot>?, IReadOnlyList<LoginStatus>>? FromLatest { get; set; }
+
         public Task<IReadOnlyList<LoginStatus>> GetStatusesAsync(IReadOnlyDictionary<string, ProviderSnapshot>? latest, CancellationToken ct)
         {
             Calls++;
-            return Task.FromResult(Statuses);
+            LatestArgs.Add(latest);
+            return Task.FromResult(FromLatest is null ? Statuses : FromLatest(latest));
         }
     }
 
@@ -92,12 +99,7 @@ internal static class TrayAdapter
         }
     }
 
-    public sealed record Row(string ProviderId, LoginState State, string Detail, bool CanLogIn)
-    {
-        public string StatusText { get { Xunit.Assert.Fail("SPEC K29/T6: LoginWindowViewModel must expose the status text; it exposes only Statuses (texts are built in WPF LoginWindow.cs)"); return ""; } }
-
-        public string Hint { get { Xunit.Assert.Fail("SPEC K29/T6: LoginWindowViewModel must expose the fixed hint text; it is built in WPF LoginWindow.cs"); return ""; } }
-    }
+    public sealed record Row(string ProviderId, string StatusText, string Detail, string Hint, bool CanLogIn);
 
     /// <summary>Wraps LoginWindowViewModel; ASSUMED members are confined to this class.</summary>
     public sealed class LoginHarness
@@ -109,11 +111,15 @@ internal static class TrayAdapter
         public List<string> Refreshed { get; } = [];
         public LoginWindowViewModel Vm { get; }
 
+        /// <summary>The snapshot dictionary the VM is given through its snapshot Func (K33.3).</summary>
+        public Dictionary<string, ProviderSnapshot> Snapshots { get; } = [];
+
         public LoginHarness()
         {
             Delay = new FakeDelay(Clock);
-            // ASSUMED ctor order: (ILoginStatusProvider, ILoginLauncher, IClock, IDelay, Func<string, Task> refreshProvider)
-            Vm = new LoginWindowViewModel(Provider, Launcher, Clock, Delay, id => { Refreshed.Add(id); return Task.CompletedTask; });
+            // ASSUMED ctor order (K33.3): (ILoginStatusProvider, ILoginLauncher, IClock, IDelay,
+            //   Func<IReadOnlyDictionary<string, ProviderSnapshot>> latestSnapshots, Func<string, Task> refreshProvider)
+            Vm = new LoginWindowViewModel(Provider, Launcher, Clock, Delay, () => Snapshots, id => { Refreshed.Add(id); return Task.CompletedTask; });
         }
 
         // ASSUMED: Task RefreshAsync() — used for open, Activated and the Refresh button (T6 "re-check" triggers).
@@ -126,12 +132,11 @@ internal static class TrayAdapter
             await Settle();
         }
 
-        // The VM exposes Statuses (LoginStatus); CanLogIn is derived from LoginCommand. StatusText/Hint are NOT
-        // exposed by WO2's VM (they live in the WPF LoginWindow.cs) -> reading them fails the test (K29/T6 defect).
+        // ASSUMED (K33.2): Vm.Rows : IReadOnlyList<row> with ProviderId, StatusText, Detail, Hint, CanLogIn.
         public Row RowOf(string providerId)
         {
-            var r = Vm.Statuses.Single(x => x.ProviderId == providerId);
-            return new Row(r.ProviderId, r.State, r.Detail, r.LoginCommand is not null);
+            var r = Vm.Rows.Single(x => x.ProviderId == providerId);
+            return new Row(r.ProviderId, r.StatusText, r.Detail, r.Hint, r.CanLogIn);
         }
 
         /// <summary>Lets a fire-and-forget poll loop drain (all fakes complete synchronously) and stop.</summary>
