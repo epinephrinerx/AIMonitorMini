@@ -81,12 +81,13 @@ public partial class FlashWindow : Window
     {
         try
         {
-            if (!ConfirmFlash())
+            var confirmedPort = _viewModel.SelectedPort?.PortName;
+            if (!ConfirmFlash(confirmedPort))
             {
                 return;
             }
 
-            await _viewModel.FlashBundledAsync();
+            await _viewModel.FlashBundledAsync(confirmedPort);
         }
         catch (Exception ex)
         {
@@ -98,12 +99,13 @@ public partial class FlashWindow : Window
     {
         try
         {
-            if (!ConfirmFlash())
+            var confirmedPort = _viewModel.SelectedPort?.PortName;
+            if (!ConfirmFlash(confirmedPort))
             {
                 return;
             }
 
-            await _viewModel.DownloadAndFlashOnlineAsync();
+            await _viewModel.DownloadAndFlashOnlineAsync(confirmedPort);
         }
         catch (Exception ex)
         {
@@ -148,9 +150,8 @@ public partial class FlashWindow : Window
             MessageBoxImage.Error);
     }
 
-    private bool ConfirmFlash()
+    private bool ConfirmFlash(string? portName)
     {
-        var portName = _viewModel.SelectedPort?.PortName;
         if (string.IsNullOrWhiteSpace(portName))
         {
             return false;

@@ -236,7 +236,7 @@ public partial class App : System.Windows.Application
         _feed?.Publish(now => DisplayFrame.Build(_readings, now, TimeZoneInfo.Local.GetUtcOffset(now)));
         UpdateTooltip();
     }
-    private void SetPort(string port) { Save(_settings with { DisplayPort = port }); _feed?.Configure(true, port); UpdateTooltip(); }
+    private void SetPort(string port) { _busyPortPrompter?.ResetMute(); Save(_settings with { DisplayPort = port }); _feed?.Configure(true, port); UpdateTooltip(); }
     private void Save(MiniSettings settings) { _settings = settings.Normalize(); if (!_store.Save(_settings)) _log?.Error("Settings save failed"); }
     private void OpenLogin()
     {
@@ -261,13 +261,13 @@ public partial class App : System.Windows.Application
     private Task<PortChoice?> ChoosePortAsync() => Task.FromResult<PortChoice?>(null);
     private static BusyPortChoice ShowChoiceDialog(string message, string first, string second, string third)
     {
-        var window = new Window { Title = "AIMonitor Mini", Width = 430, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterScreen, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false };
+        var window = new Window { Title = "AIMonitor Mini", Width = 430, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterScreen, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Topmost = true };
         var root = new System.Windows.Controls.StackPanel { Margin = new Thickness(16) }; root.Children.Add(new System.Windows.Controls.TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 16) });
         var buttons = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
         var result = BusyPortChoice.DoNothing;
         void Add(string text, BusyPortChoice value) { var button = new System.Windows.Controls.Button { Content = text, Margin = new Thickness(4, 0, 0, 0), Padding = new Thickness(8, 4, 8, 4), MinWidth = 90 }; button.Click += (_, _) => { result = value; window.Close(); }; buttons.Children.Add(button); }
         Add(first, BusyPortChoice.CloseMonitor); Add(second, BusyPortChoice.FindAnotherPort); Add(third, BusyPortChoice.DoNothing);
-        root.Children.Add(buttons); window.Content = root; window.ShowDialog(); return result;
+        root.Children.Add(buttons); window.Content = root; window.Loaded += (_, _) => window.Activate(); window.ShowDialog(); return result;
     }
     private static bool ShowForceCloseDialog()
     {

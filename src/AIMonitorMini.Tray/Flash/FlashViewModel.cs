@@ -106,6 +106,8 @@ public sealed class FlashViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(CanFlashBundled));
                 OnPropertyChanged(nameof(CanFlashOnline));
                 OnPropertyChanged(nameof(CanCheckOnline));
+                OnPropertyChanged(nameof(CanFindFreePorts));
+                OnPropertyChanged(nameof(CanRefreshPorts));
             }
         }
     }
@@ -125,12 +127,14 @@ public sealed class FlashViewModel : INotifyPropertyChanged
         }
     }
 
-    public bool CanCheckOnline => !IsFlashing && !IsCheckingOnline;
+    public bool CanCheckOnline => !IsFlashing && !IsCheckingOnline && !IsScanning;
+    public bool CanFindFreePorts => !IsFlashing && !IsScanning && !IsCheckingOnline;
+    public bool CanRefreshPorts => !IsFlashing && !IsScanning;
 
-    public bool CanFlashBundled => !IsFlashing && SelectedPort is not null && _bundled is not null;
+    public bool CanFlashBundled => !IsFlashing && !IsScanning && SelectedPort is not null && _bundled is not null;
 
     public bool CanFlashOnline =>
-        !IsFlashing &&
+        !IsFlashing && !IsScanning &&
         !IsCheckingOnline &&
         SelectedPort is not null &&
         _onlineRelease is not null &&
@@ -172,6 +176,7 @@ public sealed class FlashViewModel : INotifyPropertyChanged
 
     public void RefreshPorts()
     {
+        if (IsScanning) return;
         IReadOnlyList<BoardPort> found;
         var wmiFailed = false;
         try
@@ -225,23 +230,31 @@ public sealed class FlashViewModel : INotifyPropertyChanged
 
     public async Task FindFreePortsAsync()
     {
-        if (!IsIdle || IsCheckingOnline) return;
+        if (!CanFindFreePorts) return;
         IsScanning = true; OnPropertyChanged(nameof(IsScanning));
+        OnPropertyChanged(nameof(CanCheckOnline)); OnPropertyChanged(nameof(CanFindFreePorts));
+        OnPropertyChanged(nameof(CanRefreshPorts)); OnPropertyChanged(nameof(CanFlashBundled)); OnPropertyChanged(nameof(CanFlashOnline));
         try
         {
             var entries = await Task.Run(_deps.Scanner.Scan);
+            if (_deps.Scanner.LastListingFailed)
+            {
+                PortWarning = "Could not list serial ports.";
+                return;
+            }
             PortChoices.Clear();
             foreach (var entry in entries) PortChoices.Add(new PortChoice(entry.Port, entry.Availability));
             var picked = PortAvailabilityScanner.PickBoard(entries);
-            if (picked is null) { PortWarning = BoardPortClassifier.NoBoardFoundMessage; return; }
+            if (picked is null) { SelectedPort = null; PortWarning = BoardPortClassifier.NoBoardFoundMessage; return; }
             SelectedPort = picked;
             OnPropertyChanged(nameof(SelectedPortChoice));
         }
-        finally { IsScanning = false; OnPropertyChanged(nameof(IsScanning)); }
+        finally { IsScanning = false; OnPropertyChanged(nameof(IsScanning)); OnPropertyChanged(nameof(CanCheckOnline)); OnPropertyChanged(nameof(CanFindFreePorts)); OnPropertyChanged(nameof(CanRefreshPorts)); OnPropertyChanged(nameof(CanFlashBundled)); OnPropertyChanged(nameof(CanFlashOnline)); }
     }
 
     public async Task CheckOnlineAsync(CancellationToken cancellationToken = default)
     {
+        if (IsScanning) return;
         if (IsCheckingOnline)
         {
             return;
@@ -273,25 +286,26 @@ public sealed class FlashViewModel : INotifyPropertyChanged
         }
     }
 
-    public async Task FlashBundledAsync(CancellationToken cancellationToken = default)
+    public async Task FlashBundledAsync(string? confirmedPort = null, CancellationToken cancellationToken = default)
     {
-        if (_bundled is null || SelectedPort is null)
+        var portName = confirmedPort ?? SelectedPort?.PortName;
+        if (_bundled is null || string.IsNullOrWhiteSpace(portName))
         {
             return;
         }
 
         await RunFlashAsync(
-            SelectedPort.PortName,
+            portName,
             _bundled.FilePath,
             _bundled.Version.Tag,
             cancellationToken);
     }
 
-    public async Task DownloadAndFlashOnlineAsync(CancellationToken cancellationToken = default)
+    public async Task DownloadAndFlashOnlineAsync(string? confirmedPort = null, CancellationToken cancellationToken = default)
     {
         var release = _onlineRelease;
-        var port = SelectedPort;
-        if (release is null || port is null)
+        var portName = confirmedPort ?? SelectedPort?.PortName;
+        if (release is null || string.IsNullOrWhiteSpace(portName))
         {
             return;
         }
@@ -311,9 +325,9 @@ public sealed class FlashViewModel : INotifyPropertyChanged
                 return;
             }
 
-            if (!await ConfirmPortAvailabilityAsync(port.PortName, cancellationToken)) return;
+            if (!await ConfirmPortAvailabilityAsync(portName, cancellationToken)) return;
             await RunFlashCoreAsync(
-                port.PortName,
+                portName,
                 download.FilePath,
                 release.Version.Tag,
                 cancellationToken);
@@ -345,8 +359,10 @@ public sealed class FlashViewModel : INotifyPropertyChanged
 
     private async Task<bool> ConfirmPortAvailabilityAsync(string portName, CancellationToken cancellationToken)
     {
-        var entry = await Task.Run(() => _deps.Scanner.Scan().FirstOrDefault(x => string.Equals(x.Port.PortName, portName, StringComparison.OrdinalIgnoreCase)), cancellationToken);
-        if (entry?.Availability != PortAvailability.Busy || _deps.LegacyMonitor.Find().Count == 0) return true;
+        var availability = await Task.Run(() => _deps.Scanner.Check(portName), cancellationToken);
+        if (availability != PortAvailability.Busy) return true;
+        var targets = _deps.LegacyMonitor.Find();
+        if (targets.Count == 0) return true;
         var choice = AskBusyPort is null ? BusyPortChoice.DoNothing : await AskBusyPort([portName]);
         if (choice == BusyPortChoice.DoNothing) { StatusMessage = "Flash cancelled."; return false; }
         if (choice == BusyPortChoice.FindAnotherPort)
@@ -357,13 +373,11 @@ public sealed class FlashViewModel : INotifyPropertyChanged
             else StatusMessage = BoardPortClassifier.NoBoardFoundMessage;
             return false;
         }
-        var targets = _deps.LegacyMonitor.Find();
-        if (targets.Count == 0) return true;
         try
         {
             if (await _deps.LegacyMonitor.RequestCloseAsync(targets, TimeSpan.FromSeconds(10), cancellationToken)) return true;
             if (AskForceClose is null || !await AskForceClose()) { StatusMessage = "Flash cancelled."; return false; }
-            if (_deps.LegacyMonitor.ForceClose(targets)) return true;
+            if (await Task.Run(() => _deps.LegacyMonitor.ForceClose(targets), cancellationToken)) return true;
         }
         catch (OperationCanceledException) { throw; }
         StatusMessage = "Could not close AIMonitor.";
