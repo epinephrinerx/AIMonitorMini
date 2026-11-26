@@ -186,7 +186,7 @@ public sealed class FlashViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             wmiFailed = true;
-            AppendLog($"Port discovery failed: {ex.Message}");
+            AppendLog("Port discovery failed (" + ex.GetType().Name + ").");
             try
             {
                 found = System.IO.Ports.SerialPort.GetPortNames()

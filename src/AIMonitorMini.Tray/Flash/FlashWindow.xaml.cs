@@ -140,7 +140,7 @@ public partial class FlashWindow : Window
 
     private void HandleHandlerError(string prefix, Exception ex)
     {
-        var message = $"{prefix}: {ex.Message}";
+        var message = prefix + " (" + ex.GetType().Name + ").";
         _viewModel.ReportError(message);
         System.Windows.MessageBox.Show(
             this,
