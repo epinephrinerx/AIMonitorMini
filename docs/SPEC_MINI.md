@@ -696,3 +696,15 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
 16. B1 ลบเฉพาะไฟล์ใน `installer_out\` ที่ชื่อตรง regex `^AIMonitorMini \d+\.\d+\.\d+\.exe$` (ทุกรุ่น) ไม่แตะไฟล์อื่น · `-SkipInstaller` → ไม่มีไฟล์ใน `installer_out\` จากรอบนั้น ·
     Coding Owner แก้ `docs/TESTING.md` / `docs/ARCHITECTURE.md` เอง
 17. log ของ P5 ใช้ข้อความคงที่ + ชื่อชนิด exception เท่านั้น (ผ่าน `FileLog` เดิม) · ห้าม log command line, path, ชื่อผู้ใช้ หรือข้อความ exception · ข้อความ UI ใช้ข้อความคงที่ข้างบน
+
+### 31.7 K45 — API ของ F10 (หน้า Flash) ให้เทสต์ได้
+
+- `FlashViewModel` เพิ่ม property ที่ตั้งได้ (ค่าเริ่ม = ไม่ถาม/ตอบปลอดภัย) ให้ window ผูก dialog จริง:
+  `public Func<IReadOnlyList<string>, Task<BusyPortChoice>>? AskBusyPort { get; set; }` (ปุ่มที่สาม "Cancel" = `BusyPortChoice.DoNothing`) ·
+  `public Func<Task<bool>>? AskForceClose { get; set; }` · ค่า null → ถือเป็น `DoNothing` / `false`
+- ลำดับ (บน method เดิมที่ window เรียกหลังผู้ใช้ยืนยัน, รวม Download & flash หลังดาวน์โหลดเสร็จ): scan พอร์ตที่จับไว้ →
+  ถ้า `Busy` และ `LegacyMonitor.Find()` ไม่ว่าง → `AskBusyPort([port])`
+  - `CloseMonitor` → `RequestCloseAsync(targets, 10 s)` → ไม่สำเร็จ → `AskForceClose()` → true → `ForceClose(targets)` · ปิดสำเร็จ → flash ต่อพอร์ตเดิม · ไม่สำเร็จ/ปฏิเสธ → ไม่ flash, StatusMessage `"Could not close AIMonitor."` หรือ `"Flash cancelled."`
+  - `FindAnotherPort` → scan ทั้งหมด → `PickBoard` → ตั้ง `SelectedPort` · ไม่ flash · StatusMessage `"Selected <port>. Press Flash to continue."` หรือ `BoardPortClassifier.NoBoardFoundMessage`
+  - `DoNothing` → ไม่ flash · StatusMessage `"Flash cancelled."`
+  - การกด Flash ครั้งถัดไปผ่านการยืนยันของ window ตามเดิม (ข้อความยืนยันระบุชื่อพอร์ตที่เลือกอยู่)
