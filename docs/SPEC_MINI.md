@@ -309,3 +309,22 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   บรรทัดคำสั่ง = `cmd.exe` + argument string `/k ""<exe>" <args คั่นด้วยช่องว่าง>"` · start ล้ม → false · UI เมื่อ false:
   Detail ของแถวนั้นเป็น `Could not open a terminal.` และไม่เริ่มการตรวจทุก 5 s · ห้าม crash
 - **K17 (nit):** อ้างอิงช่วงบรรทัด 622–692 แล้วใน D3
+
+## 8. คำตัดสินต่อคำถาม Test Author P1 (2026-11-26)
+
+- **K18 API ของ P1** (Q1–Q6, Q11, Q12):
+  - namespace: `AIMonitorMini.Application.Display` (`DisplayFeed`, `DisplayReading`, `DisplayWindow`, `ReadingsBuilder`, `DisplayFrame`) ·
+    `AIMonitorMini.Application.Settings` (`MiniSettings`, `ISettingsStore`) · `AIMonitorMini.Infrastructure.Settings` (`JsonSettingsStore`) ·
+    `AIMonitorMini.Infrastructure.Windows` (registrar, mutex) · `AIMonitorMini.Application.Providers` (`ProviderSnapshotRequest`)
+  - `DisplayFrame` เป็น `public` · ทุก src project ประกาศ `InternalsVisibleTo` ให้ test project ของตัวเอง
+  - `SuspendAsync(ct)`: เพิ่ม depth ก่อน แล้วถ้า `ct` ถูก cancel อยู่แล้ว → throw `OperationCanceledException` (depth ยังนับ, feed ยังหยุด) ·
+    ไม่งั้นปิดพอร์ตภายในการเรียกนั้นเลย (ใต้ lock) แล้วคืน task ที่จบแล้ว · Dispose ระหว่าง suspend ไม่ throw
+  - `ISettingsStore`: `MiniSettings Load()` · `bool Save(MiniSettings)` — คืน false เมื่อเขียนไม่ได้ ไม่ throw (K7) ·
+    `JsonSettingsStore(string filePath)` + constructor เปล่าที่ใช้ `%APPDATA%\AIMonitorMini\settings.json` · `Save` สร้างโฟลเดอร์ที่ขาด ·
+    save สำเร็จต้องไม่เหลือไฟล์ชั่วคราวข้างไฟล์จริง
+  - `MiniSettings` เป็น `sealed record` ที่ใช้ `init` properties และเทียบค่าแบบ value equality
+  - `NamedMutexSingleInstance`: constructor เปล่าใช้ชื่อคงที่ · `public const string MutexName = @"Local\AIMonitorMini.SingleInstance"`
+  - registrar: `public const string ValueName = "AIMonitorMini"` · การทดสอบค่า `--tray` อยู่ใน P3
+- **K19 กติกาย่อย** (Q7–Q10): control char แต่ละตัวแทนด้วยช่องว่างหนึ่งตัว ไม่ยุบรวม (`"a\r\nb"` → `"a  b"`) ·
+  `Kind == "session"` เทียบแบบ ordinal ตรงตัวตาม 2.0 ส่วน Subtitle ไม่สนตัวพิมพ์ · heartbeat 30 s (ไม่เกิน 60 s ตาม requirement) ·
+  `DisplayPort` trim ก่อน แล้วต้องตรงทั้งสตริงด้วย `^COM[1-9][0-9]{0,2}\z` (ไม่สนตัวพิมพ์)
