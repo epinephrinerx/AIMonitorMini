@@ -30,7 +30,7 @@ internal static class TrayAdapter
     public sealed record MenuItem(int Seconds, string Text, bool IsChecked);
 
     public static IReadOnlyList<MenuItem> IntervalMenu(int currentSeconds)
-        => RefreshIntervalMenu.Build(currentSeconds).Select(i => new MenuItem(i.Seconds, i.Text, i.IsChecked)).ToList();
+        => RefreshIntervalMenu.Build(currentSeconds).Select(i => new MenuItem(i.Seconds, i.Label, i.IsChecked)).ToList();
 
     // ---- StartupArgs.Parse(string[]) -> { OpenFlash } is fixed by K29 ----
     public static bool OpenFlash(params string[] args) => StartupArgs.Parse(args).OpenFlash;
@@ -92,7 +92,12 @@ internal static class TrayAdapter
         }
     }
 
-    public sealed record Row(string ProviderId, string StatusText, string Detail, string Hint, bool CanLogIn);
+    public sealed record Row(string ProviderId, LoginState State, string Detail, bool CanLogIn)
+    {
+        public string StatusText { get { Xunit.Assert.Fail("SPEC K29/T6: LoginWindowViewModel must expose the status text; it exposes only Statuses (texts are built in WPF LoginWindow.cs)"); return ""; } }
+
+        public string Hint { get { Xunit.Assert.Fail("SPEC K29/T6: LoginWindowViewModel must expose the fixed hint text; it is built in WPF LoginWindow.cs"); return ""; } }
+    }
 
     /// <summary>Wraps LoginWindowViewModel; ASSUMED members are confined to this class.</summary>
     public sealed class LoginHarness
@@ -107,8 +112,8 @@ internal static class TrayAdapter
         public LoginHarness()
         {
             Delay = new FakeDelay(Clock);
-            // ASSUMED ctor order: (ILoginStatusProvider, ILoginLauncher, IClock, IDelay, Action<string> refreshProvider)
-            Vm = new LoginWindowViewModel(Provider, Launcher, Clock, Delay, id => Refreshed.Add(id));
+            // ASSUMED ctor order: (ILoginStatusProvider, ILoginLauncher, IClock, IDelay, Func<string, Task> refreshProvider)
+            Vm = new LoginWindowViewModel(Provider, Launcher, Clock, Delay, id => { Refreshed.Add(id); return Task.CompletedTask; });
         }
 
         // ASSUMED: Task RefreshAsync() — used for open, Activated and the Refresh button (T6 "re-check" triggers).
@@ -121,11 +126,12 @@ internal static class TrayAdapter
             await Settle();
         }
 
-        // ASSUMED: Rows : IReadOnlyList<row> with ProviderId, StatusText, Detail, Hint, CanLogIn.
+        // The VM exposes Statuses (LoginStatus); CanLogIn is derived from LoginCommand. StatusText/Hint are NOT
+        // exposed by WO2's VM (they live in the WPF LoginWindow.cs) -> reading them fails the test (K29/T6 defect).
         public Row RowOf(string providerId)
         {
-            var r = Vm.Rows.Single(x => x.ProviderId == providerId);
-            return new Row(r.ProviderId, r.StatusText, r.Detail, r.Hint, r.CanLogIn);
+            var r = Vm.Statuses.Single(x => x.ProviderId == providerId);
+            return new Row(r.ProviderId, r.State, r.Detail, r.LoginCommand is not null);
         }
 
         /// <summary>Lets a fire-and-forget poll loop drain (all fakes complete synchronously) and stop.</summary>

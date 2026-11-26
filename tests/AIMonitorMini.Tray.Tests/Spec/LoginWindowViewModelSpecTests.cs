@@ -148,7 +148,7 @@ public sealed class LoginWindowViewModelSpecTests
         await h.LogInAsync("claude");
 
         Assert.Equal(["claude"], h.Refreshed);                          // SPEC T6/K29: callback once, for that provider id
-        Assert.Equal("Signed in", h.RowOf("claude").StatusText);
+        Assert.Equal(LoginState.SignedIn, h.RowOf("claude").State);
         Assert.InRange(h.Delay.Requested.Count, signedInAfterDelay, signedInAfterDelay + 1); // SPEC T6: polling stopped on SignedIn
         var calls = h.Provider.Calls;
         await Task.Delay(100);
@@ -184,7 +184,7 @@ public sealed class LoginWindowViewModelSpecTests
         await h.RefreshAsync();
 
         Assert.Equal(calls + 1, h.Provider.Calls);                       // SPEC T6: Refresh -> re-check
-        Assert.Equal("Signed in", h.RowOf("claude").StatusText);
+        Assert.Equal(LoginState.SignedIn, h.RowOf("claude").State);
         Assert.Empty(h.Delay.Requested);                                 // no polling without Log in
     }
 

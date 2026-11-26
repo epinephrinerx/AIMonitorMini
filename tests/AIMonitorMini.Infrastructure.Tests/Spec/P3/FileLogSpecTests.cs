@@ -79,7 +79,7 @@ public sealed class FileLogSpecTests : IDisposable
 
         Assert.True(File.Exists(path + ".1"));
         Assert.False(File.Exists(path + ".2"));                       // SPEC T8: one generation only
-        Assert.Equal(["mini.log", "mini.log.1"], Directory.GetFiles(_dir).Select(Path.GetFileName).OrderBy(n => n).ToArray());
+        Assert.Equal(["mini.log", "mini.log.1"], Directory.GetFiles(_dir).Select(f => Path.GetFileName(f)!).OrderBy(n => n).ToArray());
         var all = Read(path) + Read(path + ".1");
         Assert.DoesNotContain("entry-000-", all);                     // oldest generation was replaced, not kept
         Assert.Contains("entry-099-", Read(path));
