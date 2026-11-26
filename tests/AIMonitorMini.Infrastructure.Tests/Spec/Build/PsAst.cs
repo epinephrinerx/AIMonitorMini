@@ -47,6 +47,47 @@ $assigns = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Langu
 [pscustomobject]@{ errors = @($e).Count; commands = $cmds; ifs = $ifs; assigns = $assigns } | ConvertTo-Json -Depth 6 -Compress
 ";
 
+
+    private const string TextSnippet = @"
+$ErrorActionPreference = 'Stop'
+$t = $null; $e = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseInput($env:AIMM_TEXT, [ref]$t, [ref]$e)
+$strs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object { [string]$_.Value })
+$msgs = @($e | ForEach-Object { [string]$_.Message })
+[pscustomobject]@{ errors = @($e).Count; messages = $msgs; strings = $strs } | ConvertTo-Json -Depth 4 -Compress
+";
+
+    public static JsonDocument ParseText(string host, string text)
+    {
+        var exe = FindOnPath(host) ?? throw new FileNotFoundException(host);
+        var psi = new ProcessStartInfo(exe)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+        };
+        foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(TextSnippet)) })
+        {
+            psi.ArgumentList.Add(a);
+        }
+
+        psi.Environment["AIMM_TEXT"] = text;
+        using var p = Process.Start(psi)!;
+        var stdout = p.StandardOutput.ReadToEndAsync();
+        var stderr = p.StandardError.ReadToEndAsync();
+        if (!p.WaitForExit(60_000))
+        {
+            p.Kill(true);
+            throw new TimeoutException("PowerShell parser host did not finish");
+        }
+
+        var o = stdout.Result.Trim();
+        Assert.True(o.StartsWith('{'), "parser host failed: " + stderr.Result + o);
+        return JsonDocument.Parse(o);
+    }
+
     public static string? FindOnPath(string exe) =>
         (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
             .Where(d => d.Length > 0)

@@ -184,19 +184,13 @@ public sealed class BuildArtifactsSpecTests
     }
 
     [Fact]
-    public void Iss_uninstallrun_taskkill_tree_and_scoped_esptool_stop() // SPEC K35.13 (app) + K38.1 (esptool only under {app})
+    public void Iss_uninstallrun_taskkill_tree_for_the_app() // SPEC K35.13 (esptool stop moved to [Code] by K40, see IssUninstallSpecTests)
     {
         var lines = ActiveLines(Section(Iss(), "UninstallRun"));
         var app = Assert.Single(lines, l => l.Contains("AIMonitorMini.exe"));
         Assert.Contains("taskkill", app, StringComparison.OrdinalIgnoreCase);
         Assert.Matches(@"/F\b", app);
         Assert.Matches(@"/T\b", app); // whole process tree
-        // K38.1 supersedes K35.13: no unscoped taskkill of every esptool.exe on the machine
-        Assert.DoesNotContain(lines, l => Regex.IsMatch(l, @"/IM\s+""?esptool\.exe", RegexOptions.IgnoreCase));
-        var esp = Assert.Single(lines, l => l.Contains("esptool.exe"));
-        Assert.Contains("ExecutablePath", esp);
-        Assert.Contains("{app}", esp);
-        Assert.Contains("Stop-Process", esp);
     }
 
     // ---------- K35.1-K35.3: build_installer.ps1 ----------
