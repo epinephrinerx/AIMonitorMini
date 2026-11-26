@@ -81,7 +81,7 @@
 - [ ] ถอดสาย/เสียบใหม่/พอร์ตถูกโปรแกรมอื่นใช้ (เช่น AIMonitor 2.0 ที่เปิด ESP32 ไว้) → ไม่ crash ไม่มี error dialog และกลับมาส่งเองเมื่อพอร์ตว่าง — ✏️ 2026-11-26 กรณีผู้ถือพอร์ตเป็น AIMonitor ตัวเดิม ถูกแทนด้วย [[R-MINI-004]] (ถามผู้ใช้) · โปรแกรมอื่นยังเป็นตามข้อนี้
 - [x] service ที่ไม่ได้ login หรือไม่มีเครื่องมือ (เช่นไม่มี `agy.exe`) → จอแสดง `--` พร้อมเหตุผลใน `err` ส่วน service อื่นยังทำงานตามปกติ — ✅ ทดสอบแล้ว 2026-11-26: ReadingsBuilder/DisplayFrame spec tests (`--` + `err`, service อื่นไม่กระทบ) — ผลบนจอจริงอยู่ใน checklist
 - [ ] แอปไม่เขียนไฟล์ใด ๆ ในโฟลเดอร์ credential ของ Claude Code / Codex / AGY
-- [ ] `dotnet publish -r win-x64 --self-contained` ได้ exe ที่รันบนเครื่องที่ไม่ได้ติดตั้ง .NET — ⏳ publish ได้ `installer_out\AIMonitorMini 0.1.0.exe` แล้ว · รอคุณลองรันบนเครื่องที่ไม่มี .NET
+- [ ] `dotnet publish -r win-x64 --self-contained` ได้ exe ที่รันบนเครื่องที่ไม่ได้ติดตั้ง .NET — ✏️ 2026-11-26 ไม่ทำรุ่น portable แล้ว ([[R-MINI-006]]) · ตรวจแทนด้วย: แอปที่ติดตั้งจาก installer รันได้บนเครื่องที่ไม่มี .NET
 - [x] หน้า Login แสดงสถานะของแต่ละ service ถูกต้องทั้งสี่กรณี (login แล้ว / ยังไม่ login / หมดอายุ / ไม่พบเครื่องมือ) — ทดสอบด้วย fixture ปลอม — ✅ ทดสอบแล้ว 2026-11-26: LoginStatusSpecTests + LoginWindowViewModel tests ด้วย fixture ปลอมครบสี่กรณี
 - [ ] ปุ่ม Login เปิด terminal พร้อมคำสั่งของ service นั้น และหลัง login เสร็จ สถานะในหน้าเปลี่ยนเป็น "login แล้ว" โดยไม่ต้องเปิดแอปใหม่
 - [ ] เปิดแอปครั้งแรกโดยยังไม่มี service ไหน login → หน้า Login เปิดขึ้นมาเอง — ⏳ logic `FirstRunLoginPrompt.ShouldOpen` มีเทสต์แล้ว · ลำดับใน App รอตรวจด้วยมือ
@@ -224,3 +224,27 @@ installer ของ Mini ติดตั้ง "Flash ESP32 board" ไปพร�
 - [ ] ปุ่ม "ค้นหาพอร์ตว่าง" แสดงสถานะของแต่ละพอร์ต
 - [ ] เลือกพอร์ตบอร์ดที่ว่างให้เอง และไม่เลือกพอร์ต Bluetooth
 - [ ] ทุกกรณียังต้องกดยืนยันก่อน flash
+
+## R-MINI-006 · ไม่ทำรุ่น portable
+
+| | |
+|---|---|
+| สถานะ | ✅ ตกลงแล้ว — ผู้ใช้ตัดสิน 2026-11-26 |
+| วันที่ | 2026-11-26 |
+| แตะส่วนไหน | `build_installer.ps1` · `docs/ARCHITECTURE.md` / `docs/TESTING.md` |
+| เกี่ยวกับ | [[R-MINI-001]] เกณฑ์ `dotnet publish` · [[R-MINI-002]] |
+
+**คุณระบุ** (ตอบคำถามเรื่อง "esptool.exe is missing" ที่เกิดจากการเปิด `installer_out\AIMonitorMini 0.1.0.exe`):
+> ไม่ต้องทำรุ่น Portable ครับ เพราะเราต้องใช้เครื่องมือหลายชิ้น น่าจะไม่เหมาะ
+
+**ผมเข้าใจว่า:**
+สคริปต์ build ไม่ส่งออก exe แบบ portable ไปที่ `installer_out\` อีก เหลือแค่ `AIMonitorMini Setup <ver>.exe` วิธีติดตั้งที่รองรับมีทางเดียวคือ installer
+(exe ใน `publish\` ยังเป็น self-contained เพื่อให้รันได้บนเครื่องที่ไม่มี .NET)
+
+**ไม่รวม:**
+- ไม่เปลี่ยนวิธี publish ภายใน (ยัง self-contained single-file)
+- ไม่ทำ zip หรือรุ่นพกพาแบบอื่น
+
+**ตรวจรับเมื่อ:**
+- [ ] `build_installer.ps1` สร้างเฉพาะ `installer_out\AIMonitorMini Setup <ver>.exe` ไม่มี exe portable
+- [ ] เอกสารไม่อ้างถึงรุ่น portable

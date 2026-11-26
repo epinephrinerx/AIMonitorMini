@@ -596,3 +596,69 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
 - **K43** `Ported/NamedMutexSingleInstanceTests.TryAcquire_WhenAbandonedMutex_RecoversOwnershipSafely` fail 1 ใน 6 รอบเมื่อรันทั้ง solution พร้อมกัน (ผ่าน 5/5 เมื่อรันเฉพาะ project)
   สาเหตุคือ setup ที่พึ่ง `Thread.Sleep(50)` รอให้ kernel เปลี่ยน mutex เป็น abandoned (มีมาตั้งแต่ 2.0) — ให้ Test Author เปลี่ยน**เฉพาะ setup** เป็นการรอแบบมีเงื่อนไข
   (เช่น รอ thread จบ แล้ว `WaitOne(0)` ในอีก handle เพื่อยืนยันว่า abandoned ภายใน ≤ 5 s) · **assertion ทั้งสามข้อต้องคงตาม 2.0** (K39.2) · ห้ามแก้โค้ด production
+
+## 31. เฟส P5 — R-MINI-003…006 (Coding Owner, 2026-11-26)
+
+ลำดับ: Inspector ขั้น A → WO1 (Application/Infrastructure/build) ∥ WO2 (Tray UI) ∥ Test Author → Inspector ขั้น B ∥ Reviewer1/2 → Integrator
+ข้อความ UI เป็นภาษาอังกฤษตามของเดิม ค่าในเครื่องหมาย `"..."` เป็นข้อความตามตัวอักษร (เทสต์เทียบได้)
+
+### 31.1 R-MINI-003 — layout หน้า Login (WO2, `src/AIMonitorMini.Tray/LoginWindow.cs`)
+- L1 แต่ละแถว (Claude / Codex / AGY) อยู่ใน `Border`: `BorderThickness = 1`, `CornerRadius = 4`, `Padding = 10`, ระยะห่างระหว่างกรอบ `Margin = (0,0,0,8)`, สีเส้นจาก `SystemColors.ActiveBorderBrush`
+- L2 ปุ่ม `Log in` ทุกแถวขนาดคงที่เท่ากัน: `Width = 96`, `Height = 32`, `Padding = (12,4,12,4)`, ชิดขวา กลางแนวตั้ง · ข้อความในแถวกินพื้นที่ที่เหลือ (เลิก fix ความกว้าง 440)
+- L3 ปุ่ม `Refresh` ใช้ขนาดเดียวกับ L2
+- L4 สร้าง layout ผ่าน helper ที่เทสต์ได้: `internal static class LoginLayout` มี `public const double ButtonWidth = 96;`, `public const double ButtonHeight = 32;`,
+  `public static readonly Thickness ButtonPadding = new(12, 4, 12, 4);`, `public static Border BuildRow(LoginRowViewModel row, Action<string> onLogIn)` (เรียกบน STA)
+  — ไม่เปลี่ยนข้อความ สถานะ หรือ logic เดิม (K33/K36/K37 คงเดิม) · Tray.Tests มี `InternalsVisibleTo` อยู่แล้วหรือให้เพิ่ม
+
+### 31.2 R-MINI-004 — พอร์ตถูก AIMonitor ตัวเดิมใช้
+- P1 "AIMonitor ตัวเดิม" = process ชื่อ `AIUsageMonitor` (2.0 และ 1.3.x ใช้ชื่อ exe นี้)
+- P2 (WO1, Application) `DisplayFeed` แยก "พอร์ตถูกใช้" ออกจากความล้มเหลวอื่น: ใน `TryConnect` ถ้า `Open(name)` โยน `UnauthorizedAccessException` ให้จด `name` เป็น busy
+  - เพิ่ม `public IReadOnlyList<string> BusyPorts { get; }` (พอร์ตที่ busy ในความพยายามต่อครั้งล่าสุด · ว่างเมื่อ Connected)
+  - เพิ่ม `public event EventHandler<BusyPortsEventArgs>? BusyPortsChanged` และ `public sealed class BusyPortsEventArgs(IReadOnlyList<string> ports) : EventArgs` (property `Ports`)
+    ยิงเมื่อชุด busy เปลี่ยน (เทียบแบบไม่สนลำดับและตัวพิมพ์) รวมกรณีกลับเป็นชุดว่าง · ยิงนอก lock · handler โยน → กลืน ไม่ทำให้ loop ตาย
+  - เพิ่ม `public void RetryNow()` — ล้างเวลารอ retry แล้วปลุก loop (ไม่เปลี่ยน setting)
+  - พฤติกรรมเดิมคงไว้ทั้งหมด (retry ทุก `RetryInterval`, ไม่โยน exception ให้ผู้เรียก)
+- P3 (WO1) `public interface ILegacyMonitorProcesses { bool IsRunning(); Task<bool> RequestCloseAsync(TimeSpan wait, CancellationToken cancellationToken); bool ForceClose(); }`
+  ใน namespace `AIMonitorMini.Application.Display`
+  - Infrastructure `LegacyMonitorProcesses`: `IsRunning` = มี process `AIUsageMonitor` · `RequestCloseAsync` = `CloseMainWindow()` ทุกตัว แล้วรอให้ออกครบภายใน `wait` (ตรวจทุก 250 ms) คืน true เมื่อไม่เหลือ
+    (2.0 ซ่อนหน้าต่างแทนการปิด จึงอาจไม่ออก — ข้อความระหว่างรอบอกให้ผู้ใช้กด Exit ในเมนู tray ของ AIMonitor ได้)
+  - `ForceClose` = `Kill()` เฉพาะ process ชื่อนั้น (ไม่ kill ทั้ง tree) คืน true เมื่อไม่เหลือภายใน 5 s · ห้ามแตะ process อื่น · error ทุกชนิด → คืน false ไม่โยน
+- P4 (WO1, Application) `public sealed class FreePortSearch(ISerialDisplayPort port)` มี `public string? FindDisplay(IReadOnlyCollection<string> exclude)`:
+  ไล่ `GetPortNames()` ที่ไม่อยู่ใน `exclude` (ไม่สนตัวพิมพ์) เปิดแล้ว `ping` แบบเดียวกับ `DisplayFeed` (ค่า probe เดิม) คืนพอร์ตแรกที่ตอบ `pong aimonitor-cyd 1` หรือ null · ปิด connection ทุกตัว · ไม่โยน
+- P5 (WO2, Tray) เมื่อ `BusyPortsChanged` ยิงด้วยชุดไม่ว่าง และ `IsRunning()` เป็นจริง และยังไม่ได้ถามใน "เหตุการณ์" นี้ → แสดงหน้าต่างถาม (UI thread, ครั้งละหน้าต่างเดียว):
+  - หัวเรื่อง `"AIMonitor Mini"` · ข้อความ `"AIMonitor is using the display port (<ports>). What would you like to do?"` (`<ports>` คั่นด้วย `", "`)
+  - ปุ่ม `"Close AIMonitor"` / `"Find another port"` / `"Do nothing"`
+  - "เหตุการณ์" จบเมื่อ `BusyPortsChanged` ยิงด้วยชุดว่าง หรือ feed เป็น Connected → ครั้งต่อไปถามได้อีก · ในเหตุการณ์เดียวกันห้ามถามซ้ำ (แม้สมาชิกเปลี่ยน)
+  - AIMonitor ไม่ได้ทำงาน → ไม่ถาม (โปรแกรมอื่นถือพอร์ต: เงียบตาม R-MINI-001)
+- P6 การกระทำ:
+  - `Close AIMonitor` → แสดง `"Closing AIMonitor… You can also choose Exit in AIMonitor's tray menu."` แล้ว `RequestCloseAsync(10 s)` · สำเร็จ → `RetryNow()`
+    · ไม่สำเร็จ → ถาม `"AIMonitor did not close. Force it to close?"` ปุ่ม `"Force close"` / `"Cancel"` · Force close สำเร็จ → `RetryNow()` · ล้มเหลว → balloon `"Could not close AIMonitor."`
+  - `Find another port` → `FreePortSearch.FindDisplay(exclude: BusyPorts)` นอก UI thread · เจอ → บันทึก `DisplayPort = <port>` แล้ว `Configure(true, port)` · ไม่เจอ → balloon `"No other AIMonitor display was found."`
+  - `Do nothing` → ไม่ทำอะไร (feed retry ตามเดิม)
+- P7 ตรรกะทั้งหมดอยู่ใน class ที่เทสต์ได้โดยไม่มี WPF: `internal sealed class BusyPortPrompter` (Tray/Presentation) constructor รับ
+  `ILegacyMonitorProcesses processes`, `Func<IReadOnlyList<string>, Task<BusyPortChoice>> ask`, `Func<Task<bool>> askForce`, `Action<string> notify`,
+  `Func<IReadOnlyCollection<string>, string?> findPort`, `Action<string> usePort`, `Action retryNow`
+  และมี `public Task OnBusyPortsChangedAsync(IReadOnlyList<string> ports, bool feedConnected)` · `public enum BusyPortChoice { CloseMonitor, FindAnotherPort, DoNothing }`
+  (`notify` ใช้ทั้งข้อความสถานะ "Closing AIMonitor…" และ balloon)
+
+### 31.3 R-MINI-005 — หน้า Flash
+- F8 (WO1, Application) `public enum PortAvailability { Free, Busy, UsedByMini }` · `public sealed record PortScanEntry(BoardPort Port, PortAvailability Availability)`
+  · `public sealed class PortAvailabilityScanner(IBoardPortFinder finder, ISerialDisplayPort port, Func<string?> miniConnectedPort)` มี `public IReadOnlyList<PortScanEntry> Scan()`:
+  - พอร์ตที่ตรงกับ `miniConnectedPort()` (ไม่สนตัวพิมพ์) → `UsedByMini` (Mini ปล่อยเองตอน flash) · อื่น ๆ ลอง `Open` แล้วปิดทันที: สำเร็จ → `Free` · exception ใด ๆ → `Busy`
+  - ไม่ส่ง `ping` (บอร์ดที่ยังไม่มี firmware ไม่ตอบ) · `finder` โยน → คืนรายการว่าง · ไม่โยน
+  - `public static BoardPort? PickBoard(IReadOnlyList<PortScanEntry> entries)` = พอร์ตแรกที่ `IsLikelyBoard` และ (`Free` หรือ `UsedByMini`) หรือ null (classifier เดิมกัน Bluetooth อยู่แล้ว)
+- F9 (WO2, Flash window) ปุ่ม `"Find free ports"`: scan นอก UI thread แล้วแสดงรายการพร้อมสถานะต่อท้าย `DisplayLabel` เป็น `" — free"` / `" — in use"` / `" — used by AIMonitor Mini"`
+  แล้วเลือก `PickBoard` ให้เอง · ไม่เจอ → แสดง `BoardPortClassifier.NoBoardFoundMessage` · ปุ่มนี้ปิดระหว่าง flash / download / check online
+- F10 (WO2) ก่อน flash (หลังผู้ใช้กดยืนยันแล้ว — การยืนยันยังจำเป็นเสมอ) scan พอร์ตที่เลือก ถ้า `Busy` และ `IsRunning()` → ถามสามทางแบบ P5/P6 โดยปุ่มที่สามเป็น `"Cancel"`
+  - `Close AIMonitor` สำเร็จ (ปกติหรือ force) → flash ต่อด้วยพอร์ตเดิม · ไม่สำเร็จ/ยกเลิก → ไม่ flash
+  - `Find another port` → scan แล้วเลือก `PickBoard` · ไม่ flash ต่อเอง (ผู้ใช้กด Flash และยืนยันใหม่)
+  - `Busy` แต่ AIMonitor ไม่ได้ทำงาน → flash ตามเดิม (esptool รายงาน PortBusy ตามกฎเดิม)
+  - ตรรกะอยู่ใน `FlashViewModel` ผ่าน delegate ถาม/ยืนยัน (เทสต์ได้โดยไม่มี WPF) · `FlashDependencies` เพิ่ม `PortAvailabilityScanner Scanner` และ `ILegacyMonitorProcesses LegacyMonitor`
+
+### 31.4 R-MINI-006 — ไม่มีรุ่น portable (WO1)
+- B1 `build_installer.ps1` ไม่คัดลอก exe ไป `installer_out\` อีก · output เดียวคือ `installer_out\AIMonitorMini Setup <ver>.exe` · ตอน build ลบไฟล์ portable เก่าที่ตรงรูปแบบ `installer_out\AIMonitorMini <ver>.exe` ถ้ามี
+- B2 K35.3 ส่วนที่พูดถึง portable ถูกแทน (ยังคง `IncludeNativeLibrariesForSelfExtract=true`)
+
+### 31.5 ทั่วไป
+- เทสต์ห้ามเปิด COM port จริงและห้าม kill process จริง (ใช้ fake ของ `ISerialDisplayPort` / `ILegacyMonitorProcesses`) · `LegacyMonitorProcesses` ทดสอบได้เฉพาะกรณีไม่มี process ชื่อนั้น
+- G8 ผ่าน · ไม่มี token/account ใน log หรือ UI (K30.10/K39.7)

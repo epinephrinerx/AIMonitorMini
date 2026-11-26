@@ -112,5 +112,5 @@ Critical smoke checklist (ผู้ใช้ตรวจครั้งเดี
 ก่อน release:
 
 - G8 ผ่านจาก commit ที่จะ release
-- `.\build_installer.ps1` สร้าง installer และ portable exe ได้ (ตรวจ SHA-256 ของ esptool/firmware ผ่าน)
+- `.\build_installer.ps1` สร้าง installer ได้ (ตรวจ SHA-256 ของ esptool/firmware ผ่าน)
 - smoke checklist §8 ผ่านบนเครื่องจริง
