@@ -217,8 +217,8 @@ public static class AgyUsageMapper
                         ? "Gemini"
                         : displayGroup;
                     string title = bucket.Is5h
-                        ? $"{displayGroup} Â· Session"
-                        : $"{displayGroup} Â· Weekly";
+                        ? $"{displayGroup} · Session"
+                        : $"{displayGroup} · Weekly";
                     string subtitle = bucket.Is5h ? "5-hour window" : "Weekly window";
                     string key = $"agy_{bucket.GroupIndex}_{bucket.BucketId}";
 
