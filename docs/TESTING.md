@@ -86,7 +86,7 @@ Flaky test ห้าม rerun จนเขียวแล้วละเลย �
 
 Critical smoke checklist (ผู้ใช้ตรวจครั้งเดียวตอนท้าย — รายการเต็มอยู่ใน `Requirements.md` เกณฑ์ที่ยังไม่ติ๊ก):
 
-- ติดตั้งด้วย `installer_out\AIMonitorMini-Setup-<ver>.exe` → icon ขึ้นที่ tray, เมนูแสดงโควตา Claude/Codex/AGY
+- ติดตั้งด้วย `installer_out\AIMonitorMini Setup <ver>.exe` → icon ขึ้นที่ tray, เมนูแสดงโควตา Claude/Codex/AGY
 - ต่อจอ ESP32 → จอแสดงค่า, ถอด/เสียบสายแล้วกลับมาเอง, เปิดพอร์ตแล้วบอร์ดไม่ reset
 - หน้า Login: สถานะ คำแนะนำ ปุ่ม Log in เปิด terminal ได้ และสถานะเปลี่ยนเองหลัง login
 - Flash firmware ที่มากับ installer และ "Check online → Download & flash" แล้วจอกลับมาแสดงค่า
