@@ -173,7 +173,7 @@ public sealed class FirmwareFlasherTests
         AssertBalanced(h);
     }
 
-    [Theory]
+    [Theory(Timeout = 20000)] // guard: a flasher that waits in real time must fail, not hang the run
     [InlineData(SuspendMode.HangIgnoringToken)]
     [InlineData(SuspendMode.HangHonoringToken)]
     public async Task Suspend_hang_times_out_after_15_seconds(SuspendMode mode) // SPEC K5.1

@@ -1,3 +1,4 @@
+using AIMonitorMini.Application.Flashing;
 using System.Net;
 
 namespace AIMonitorMini.Application.Tests.Spec.Flashing;
