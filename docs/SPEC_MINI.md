@@ -564,3 +564,15 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
 - **K38 (ขยายความ)** K38.4 timeout ของ `FirmwareDownloader` (ค่าเริ่ม 120 s) ครอบคลุม **ทั้งการดาวน์โหลด** ตั้งแต่ส่ง request จนอ่าน body จบ
   (รวมช่วงรอ response header) ไม่ใช่เฉพาะช่วงอ่าน body · เกินเวลา → `FilePath` null, ข้อความขึ้นต้นด้วยคำว่า download failed ตาม K35.5, ไม่มีไฟล์ค้างใน cache ·
   caller cancel ยังเป็น OCE เหมือนเดิม
+
+## 27. คำตัดสินต่อ Reviewer2 P4 รอบสอง (2026-11-26)
+
+- **K40** (แทนวิธีใน K38.1 — เป้าหมายเดิม: หยุดเฉพาะ esptool.exe ที่อยู่ใต้ `{app}`)
+  1. ย้ายการหยุด esptool ออกจาก `[UninstallRun]` ไปไว้ใน `[Code]` (`CurUninstallStepChanged`, ขั้น `usUninstall`) แล้วเรียก PowerShell ผ่าน `Exec` —
+     สร้างบรรทัดคำสั่งใน Pascal เพื่อเลี่ยงการ escape `{{`/`}}` ของ Inno
+  2. ห้ามใช้ wildcard (`-like`, `-match`) กับ path — ใช้การเทียบ prefix ตามตัวอักษร: `ExecutablePath.StartsWith(<app> + '\', OrdinalIgnoreCase)`
+     path ที่มี `[ ] * ?` ต้องเทียบแบบตรงตัว
+  3. path ของ `{app}` ที่ใส่ใน string literal ของ PowerShell ต้อง escape: อยู่ใน single quote และแทน `'` ด้วย `''` (`StringChangeEx`) · path ที่มี `'`, `[`, `]`, ช่องว่าง ต้องได้คำสั่งที่ parse ผ่าน
+  4. คง `taskkill /F /T /IM AIMonitorMini.exe` ใน `[UninstallRun]` และการลบค่า HKCU Run ใน `[Code]` ตาม K35.13 · `Exec` ล้มเหลวต้องไม่ทำให้ uninstall ล้ม
+  5. `FirmwareFlasher` ช่วงตรวจ pong: การ cancel ของ caller token ณ จุดใดก็ตาม (รวมกรณีได้ pong ตรงเส้นตาย 15 s) → `OperationCanceledException` เสมอ ·
+     `catch` แบบกว้างต้องไม่กลืน OCE ของ caller token (`catch (Exception) when (!cancellationToken.IsCancellationRequested)` หรือเทียบเท่า) และตรวจ cancellation อีกครั้งหลังจบ loop ก่อนคืนผล
