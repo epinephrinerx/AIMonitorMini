@@ -29,7 +29,7 @@ public enum DisplayFeedState
 /// All port I/O happens on one background loop (<see cref="Start"/>); <see cref="Configure"/> and
 /// <see cref="Publish"/> only record state and wake it.
 /// </summary>
-public sealed class DisplayFeed : IDisposable
+public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
 {
     public const string AutoPort = "auto";
     public const string PingLine = "ping";
