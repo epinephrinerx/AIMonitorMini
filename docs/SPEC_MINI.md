@@ -662,3 +662,37 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
 ### 31.5 ทั่วไป
 - เทสต์ห้ามเปิด COM port จริงและห้าม kill process จริง (ใช้ fake ของ `ISerialDisplayPort` / `ILegacyMonitorProcesses`) · `LegacyMonitorProcesses` ทดสอบได้เฉพาะกรณีไม่มี process ชื่อนั้น
 - G8 ผ่าน · ไม่มี token/account ใน log หรือ UI (K30.10/K39.7)
+
+### 31.6 K44 — คำตัดสินต่อ Inspector ขั้น A P5 (แทนข้อความใน §31.1–31.4 ที่ขัดกัน)
+
+1. L4 ใช้ `BuildRow(LoginStatusRowViewModel row, Action<string> onLogIn)`
+2. Windows ไม่มีวิธีที่ไม่ต้องใช้สิทธิ์ admin ในการรู้ว่า process ไหนถือ COM port → **ไม่อ้างว่ารู้เจ้าของพอร์ต**: ถามเมื่อ (มีพอร์ต busy) และ (มี process `AIUsageMonitor`)
+   ข้อความเปลี่ยนเป็น `"AIMonitor may be using the display port (<ports>). What would you like to do?"` · การปิดทุกแบบต้องผ่านการกดของผู้ใช้ (ไม่ทำเองอัตโนมัติ)
+   ถือเป็นการตีความ R-MINI-004 "พบ AIMonitor ตัวเดิมกำลังทำงาน" ตามที่ผู้ใช้รับรอง
+3. `ILegacyMonitorProcesses` เปลี่ยนเป็นทำงานกับ snapshot:
+   `IReadOnlyList<LegacyMonitorProcess> Find();` · `Task<bool> RequestCloseAsync(IReadOnlyList<LegacyMonitorProcess> targets, TimeSpan wait, CancellationToken cancellationToken);` · `bool ForceClose(IReadOnlyList<LegacyMonitorProcess> targets);`
+   `public sealed record LegacyMonitorProcess(int ProcessId, DateTime StartTimeUtc);` — จับตอนแสดงหน้าต่างถาม · ก่อนปิด/kill ทุกครั้ง revalidate ว่า PID เดิมยังเป็น `AIUsageMonitor`
+   และ StartTime ตรงกัน (ไม่ตรง = ถือว่าออกไปแล้ว ห้ามแตะ) · สำเร็จ = target ทุกตัวออกแล้ว (process ใหม่ที่เกิดภายหลังไม่นับและไม่แตะ)
+4. ความล้มเหลว: `Find` error → รายการว่าง (ไม่ถาม) · access denied / process ออกไปแล้ว / error อื่นระหว่างปิด → ถือว่า "ปิดไม่สำเร็จ" ไม่โยน ·
+   `RequestCloseAsync` เมื่อ caller cancel → โยน `OperationCanceledException` และห้าม force close ต่อ · `ForceClose` ไม่โยน
+5. "busy" (ทั้ง P2 และ F8) = `Open` โยน `UnauthorizedAccessException` เท่านั้น · F8 แยก `Busy` (Unauthorized) กับ `Unavailable` (exception อื่น: พอร์ตหาย/driver error) —
+   เพิ่ม `Unavailable` ใน `PortAvailability` · `Unavailable` ไม่ทำให้ถามปิด AIMonitor
+6. ขอบเขต busy ใน `DisplayFeed`: หลังความพยายามต่อแต่ละรอบจบ (ไล่ครบทุก candidate หรือต่อได้) จึงสรุป busy set ครั้งเดียว (ไม่รายงานระหว่างรอบ) · ต่อสำเร็จ → ชุดว่าง ·
+   `Configure` เปลี่ยนพอร์ต/ปิด feed, `SuspendAsync`, `Dispose` → ชุดว่าง · `GetPortNames` ล้ม → ชุดว่าง · event ยิงตามลำดับบน thread ของ loop
+7. เพิ่มการตรวจซ้ำโดยไม่ต้องรอ event ใหม่: Tray ตรวจ `BusyPorts` ไม่ว่าง + `Find()` ไม่ว่าง ทุกครั้งที่ feed จบรอบ (ผ่าน `BusyPortsChanged` **หรือ** event ใหม่
+   `public event EventHandler? ConnectAttemptCompleted` ที่ยิงหลังทุกรอบ) · ยังคงถามได้ครั้งเดียวต่อเหตุการณ์
+8. เหตุการณ์มีลำดับ (`int` เพิ่มขึ้นทุกครั้งที่ busy set เปลี่ยนจากว่างเป็นไม่ว่าง) · ก่อนแสดงหน้าต่างและก่อนลงมือ ตรวจซ้ำว่าเหตุการณ์ยังเป็นอันเดิม และ feed ยังไม่ Connected
+   ไม่ตรง → ไม่แสดง/ไม่ทำ · หน้าต่างที่เปิดอยู่ปล่อยให้ผู้ใช้ตอบจนจบ แต่ถ้าเหตุการณ์จบแล้วการกระทำจะถูกข้าม (ยกเว้น Do nothing) · มีหน้าต่างถามได้ครั้งละหนึ่ง ไม่เข้าคิว
+9. หน้าต่างถามเป็น `MessageBox`/dialog แบบ modal ไม่มี owner (tray) · ถ้าหน้า Flash กำลัง flash/download อยู่ → ไม่ถามจาก tray (feed ถูก suspend อยู่แล้ว) · หน้า Login ไม่กระทบ
+10. `FreePortSearch` exclude ทั้ง busy ports และพอร์ตที่ feed ต่ออยู่ · รันเมื่อ feed ไม่ Connected เท่านั้น · ไม่รันระหว่าง feed ถูก suspend (flash) · ผลลัพธ์ที่เจอ **บันทึกเป็นพอร์ตคงที่ (COMx)**
+    แทน Auto — แสดงใน balloon `"Display found on <port>. Port set to <port>."` · ไม่เจอ → `"No other AIMonitor display was found."`
+11. F8 `UsedByMini` = `miniConnectedPort()` หรือพอร์ตที่ feed กำลัง probe อยู่ · เพิ่มใน `DisplayFeed`: `public string? ActivePort { get; }` (Connected port หรือพอร์ตที่กำลังเปิด/probe; null เมื่อไม่มี) —
+    scanner ใช้ `ActivePort` แทน `ConnectedPort`
+12. F8 `finder` โยน → Flash window แสดง `"Could not list serial ports."` และคง fallback ของ K35.6 (`SerialPort.GetPortNames`) · ปุ่ม scan ห้ามลบ fallback นี้
+13. F9 รายการแสดงผลเป็น `public sealed record PortChoice(BoardPort Port, PortAvailability? Availability)` มี `DisplayLabel` = `Port.DisplayLabel` + suffix
+    (`" — free"` / `" — in use"` / `" — unavailable"` / `" — used by AIMonitor Mini"`, ไม่มี suffix เมื่อ null) · `SelectedPort` ของ view model ยังเป็น `BoardPort` (map จาก `PortChoice.Port`)
+14. F10 ตรวจ availability **ทันทีก่อนเรียก flasher** ด้วยพอร์ตที่จับไว้ตอนยืนยัน (รวม Download & flash หลังดาวน์โหลดเสร็จ) · `Find another port` จบคำขอ flash ครั้งนั้น ผู้ใช้ต้องกด Flash และยืนยันใหม่ (ข้อความยืนยันระบุพอร์ตใหม่)
+15. ไม่อ้างว่าเป็น CYD: ใช้ป้าย `(ESP32 board?)` เดิมของ classifier · availability บอกแค่ว่าเปิดพอร์ตได้หรือไม่
+16. B1 ลบเฉพาะไฟล์ใน `installer_out\` ที่ชื่อตรง regex `^AIMonitorMini \d+\.\d+\.\d+\.exe$` (ทุกรุ่น) ไม่แตะไฟล์อื่น · `-SkipInstaller` → ไม่มีไฟล์ใน `installer_out\` จากรอบนั้น ·
+    Coding Owner แก้ `docs/TESTING.md` / `docs/ARCHITECTURE.md` เอง
+17. log ของ P5 ใช้ข้อความคงที่ + ชื่อชนิด exception เท่านั้น (ผ่าน `FileLog` เดิม) · ห้าม log command line, path, ชื่อผู้ใช้ หรือข้อความ exception · ข้อความ UI ใช้ข้อความคงที่ข้างบน
