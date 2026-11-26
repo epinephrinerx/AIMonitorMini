@@ -722,3 +722,10 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   3. สแกนแล้ว `PickBoard` เป็น null (และ listing ไม่ล้ม) → `SelectedPort = null` → Flash กดไม่ได้
   4. ระหว่าง `IsScanning` ปุ่ม Flash / Download & flash / Check online ปิด และพอร์ตที่จับตอนยืนยันเป็นพอร์ตที่ใช้ flash เสมอ (K44.14)
   5. หน้า Flash ใช้ snapshot ของ `Find()` ที่จับ **ก่อน** แสดง `AskBusyPort` เป็น target ของ close/force (K44.3) ห้ามเรียก `Find()` ใหม่หลังผู้ใช้ตอบ
+- **K49** (ต่อ Reviewer1 P5)
+  1. หน้า Login: `SizeToContent = Height` (คงความกว้าง 540, `MinHeight` 200) ให้กรอบทั้งสามแสดงครบไม่ถูกตัด ไม่ว่าข้อความจะยาวแค่ไหน
+  2. `FindFreePortsAsync` ออกทันทีถ้า `IsScanning` · ปุ่ม Find free ports / Refresh / Flash / Download & flash / Check online ปิดระหว่าง `IsScanning` (รวมกับ K48.4)
+  3. การตรวจก่อน flash ตรวจ**เฉพาะพอร์ตที่จับไว้**: `PortAvailabilityScanner` เพิ่ม `public PortAvailability Check(string portName)` (กฎเดียวกับ Scan: UsedByMini/Free/Busy/Unavailable, อ่าน `miniActivePort()` ตอนนั้น, ไม่โยน)
+  4. `ForceClose` และ `RequestCloseAsync` ห้ามบล็อก UI thread: เรียก `ForceClose` ผ่าน `Task.Run`
+  5. หน้าต่างถามจาก tray ตั้ง `Topmost = true` และ `Activate()` ตอนแสดง ให้ขึ้นหน้าสุดเสมอ
+  6. เลือก `"Do nothing"` → ไม่ถามอีกจนกว่า feed จะ Connected ได้หนึ่งครั้ง, ผู้ใช้เปลี่ยนพอร์ตจากเมนู, หรือเปิดแอปใหม่ (กันถามซ้ำเมื่อ probe ของ 2.0 กับ Mini ชนกันเป็นระยะ)
