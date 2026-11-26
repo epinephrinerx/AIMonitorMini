@@ -33,31 +33,35 @@ public sealed class PortAvailabilityScanner(
     private readonly ISerialDisplayPort _port = port ?? throw new ArgumentNullException(nameof(port));
     private readonly Func<string?> _miniActivePort = miniActivePort ?? throw new ArgumentNullException(nameof(miniActivePort));
 
+    public bool LastListingFailed { get; private set; }
+
     public IReadOnlyList<PortScanEntry> Scan()
     {
         IReadOnlyList<BoardPort> ports;
         try
         {
             ports = _finder.FindPorts();
+            LastListingFailed = false;
         }
         catch (Exception)
         {
+            LastListingFailed = true;
             return [];
-        }
-
-        string? activePort = null;
-        try
-        {
-            activePort = _miniActivePort();
-        }
-        catch (Exception)
-        {
-            // Ignore active-port lookup errors and fall back to probing.
         }
 
         var entries = new List<PortScanEntry>(ports.Count);
         foreach (var boardPort in ports)
         {
+            string? activePort = null;
+            try
+            {
+                activePort = _miniActivePort();
+            }
+            catch (Exception)
+            {
+                // Ignore active-port lookup errors and fall back to probing.
+            }
+
             if (!string.IsNullOrWhiteSpace(activePort)
                 && string.Equals(boardPort.PortName, activePort, StringComparison.OrdinalIgnoreCase))
             {
