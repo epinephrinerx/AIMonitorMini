@@ -257,7 +257,9 @@ public sealed class ProvidersSpecTests : IDisposable
         Assert.False(s.Configured);
         Assert.Null(s.Error);
         Assert.Equal(DetectionState.Limited, s.Detection?.State);
-        Assert.False(string.IsNullOrWhiteSpace(FirstNonEmptyReason(s)));
+        // SPEC K39.6 clarification: Detection.Hint = 2.0 LimitedReason verbatim; SetupHint stays the K2 text.
+        Assert.Equal("Codex login has no account ID. Sign in to Codex again.", s.Detection!.Hint);
+        Assert.Equal(CodexHint, s.SetupHint);
         AssertCodexTextClean(s);
     }
 
