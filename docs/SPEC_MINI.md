@@ -381,3 +381,12 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   7. progress ที่เกิน 100 → 100
   8. ไม่มีปุ่มยกเลิกการ flash ใน v1 · `ct` ของ `FlashAsync` ใช้ตอนปิดแอปเท่านั้น: ถูก cancel → kill esptool, `Resume()`, แล้ว throw `OperationCanceledException`
   9. ย้ำ K22 ข้อ 6: รอ `SuspendAsync` ได้ **15 s** (ไม่ใช่ 5 s)
+
+## 13. API ของ P2 (Coding Owner, 2026-11-26)
+
+- **K25** `AIMonitorMini.Application.Providers.RefreshAllUseCase(IEnumerable<IProviderQuotaClient>, IClock[, TimeSpan perClientTimeout = 60 s])` ·
+  `Task<IReadOnlyDictionary<string, ProviderSnapshot>> RefreshAsync(ProviderSnapshotRequest, CancellationToken)` ·
+  `AIMonitorMini.Application.Login`: `LoginState`, `LoginCommand`, `LoginStatus` (ตาม V6), `ILoginStatusProvider.GetStatusesAsync(IReadOnlyDictionary<string, ProviderSnapshot>? latest, CancellationToken)`,
+  `ILoginLauncher.TryLaunch(LoginCommand)`, `LoginCommandLine.Build(LoginCommand)` (คืน argument string ของ `cmd.exe` ตาม K16 หรือ null เมื่อไม่ผ่าน) ·
+  Infrastructure: `AIMonitorMini.Infrastructure.Providers.{Claude,OpenAi,Agy}`, `AIMonitorMini.Infrastructure.Login` (`LoginStatusProvider`, `ConsoleLoginLauncher`) ·
+  การหาไฟล์ executable/PATH/env ต้อง inject ได้ · ชื่อ member ที่ไม่ได้ระบุ WO2 เลือกแล้วรายงาน
