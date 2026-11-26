@@ -696,3 +696,29 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
 16. B1 ลบเฉพาะไฟล์ใน `installer_out\` ที่ชื่อตรง regex `^AIMonitorMini \d+\.\d+\.\d+\.exe$` (ทุกรุ่น) ไม่แตะไฟล์อื่น · `-SkipInstaller` → ไม่มีไฟล์ใน `installer_out\` จากรอบนั้น ·
     Coding Owner แก้ `docs/TESTING.md` / `docs/ARCHITECTURE.md` เอง
 17. log ของ P5 ใช้ข้อความคงที่ + ชื่อชนิด exception เท่านั้น (ผ่าน `FileLog` เดิม) · ห้าม log command line, path, ชื่อผู้ใช้ หรือข้อความ exception · ข้อความ UI ใช้ข้อความคงที่ข้างบน
+
+### 31.7 K45 — API ของ F10 (หน้า Flash) ให้เทสต์ได้
+
+- `FlashViewModel` เพิ่ม property ที่ตั้งได้ (ค่าเริ่ม = ไม่ถาม/ตอบปลอดภัย) ให้ window ผูก dialog จริง:
+  `public Func<IReadOnlyList<string>, Task<BusyPortChoice>>? AskBusyPort { get; set; }` (ปุ่มที่สาม "Cancel" = `BusyPortChoice.DoNothing`) ·
+  `public Func<Task<bool>>? AskForceClose { get; set; }` · ค่า null → ถือเป็น `DoNothing` / `false`
+- ลำดับ (บน method เดิมที่ window เรียกหลังผู้ใช้ยืนยัน, รวม Download & flash หลังดาวน์โหลดเสร็จ): scan พอร์ตที่จับไว้ →
+  ถ้า `Busy` และ `LegacyMonitor.Find()` ไม่ว่าง → `AskBusyPort([port])`
+  - `CloseMonitor` → `RequestCloseAsync(targets, 10 s)` → ไม่สำเร็จ → `AskForceClose()` → true → `ForceClose(targets)` · ปิดสำเร็จ → flash ต่อพอร์ตเดิม · ไม่สำเร็จ/ปฏิเสธ → ไม่ flash, StatusMessage `"Could not close AIMonitor."` หรือ `"Flash cancelled."`
+  - `FindAnotherPort` → scan ทั้งหมด → `PickBoard` → ตั้ง `SelectedPort` · ไม่ flash · StatusMessage `"Selected <port>. Press Flash to continue."` หรือ `BoardPortClassifier.NoBoardFoundMessage`
+  - `DoNothing` → ไม่ flash · StatusMessage `"Flash cancelled."`
+  - การกด Flash ครั้งถัดไปผ่านการยืนยันของ window ตามเดิม (ข้อความยืนยันระบุชื่อพอร์ตที่เลือกอยู่)
+- **K46** ผู้ใช้กด `"Cancel"` ในหน้าต่าง force close → ไม่แสดง balloon ใด ๆ (เป็นการเลือกของผู้ใช้) · balloon `"Could not close AIMonitor."` แสดงเฉพาะเมื่อ `ForceClose` คืน false
+- **K47** (API ของ `BusyPortPrompter` — แทนส่วนที่ขัดใน P7)
+  - constructor = 7 delegate ตาม P7 ตามลำดับเดิม ตามด้วย optional สองตัว: `Func<bool>? isFeedConnected = null`, `Func<bool>? isFlashBusy = null`
+  - `public Task OnBusyPortsChangedAsync(IReadOnlyList<string> ports, bool feedConnected)` ตาม P7 (คงไว้)
+  - "feed connected" ณ เวลาตรวจซ้ำ = ค่า `feedConnected` ล่าสุดที่ถูกส่งเข้ามา **หรือ** `isFeedConnected?.Invoke() == true`
+  - `isFlashBusy?.Invoke() == true` → ไม่แสดงหน้าต่าง (K44.9) และไม่ลงมือ
+  - `BusyPortChoice` มีสามค่าเท่านั้น `{ CloseMonitor, FindAnotherPort, DoNothing }` — ปุ่ม "Cancel" ของหน้า Flash = `DoNothing` (K45)
+- **K48** (ต่อ Reviewer2 P5)
+  1. `PortAvailabilityScanner` เพิ่ม `public bool LastListingFailed { get; }` = true เมื่อ `finder.FindPorts()` ของการ `Scan()` ครั้งล่าสุดโยน (Scan ยังคืนรายการว่างตาม F8) ·
+     `FlashViewModel` เมื่อ `LastListingFailed` → คงรายการ fallback ของ K35.6 ไว้ ไม่ล้าง `PortChoices`/`SelectedPort` และแสดง `"Could not list serial ports."`
+  2. scanner อ่าน `miniActivePort()` ใหม่ทุกพอร์ตก่อนเปิด (ไม่ใช่ครั้งเดียวต่อ scan)
+  3. สแกนแล้ว `PickBoard` เป็น null (และ listing ไม่ล้ม) → `SelectedPort = null` → Flash กดไม่ได้
+  4. ระหว่าง `IsScanning` ปุ่ม Flash / Download & flash / Check online ปิด และพอร์ตที่จับตอนยืนยันเป็นพอร์ตที่ใช้ flash เสมอ (K44.14)
+  5. หน้า Flash ใช้ snapshot ของ `Find()` ที่จับ **ก่อน** แสดง `AskBusyPort` เป็น target ของ close/force (K44.3) ห้ามเรียก `Find()` ใหม่หลังผู้ใช้ตอบ
