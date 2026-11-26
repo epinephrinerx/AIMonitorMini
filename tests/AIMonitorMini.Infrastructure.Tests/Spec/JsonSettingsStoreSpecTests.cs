@@ -188,6 +188,9 @@ public sealed class JsonSettingsStoreSpecTests : IDisposable
     [InlineData("LPT1", "auto")]
     [InlineData("x", "auto")]
     [InlineData("", "auto")]
+    [InlineData(" com5 ", "COM5")] // K19: trim first
+    [InlineData("COM5\n", "COM5")] // trim removes the newline; \z then matches
+    [InlineData("COM5\nx", "auto")] // whole string must match
     [InlineData("COM5x", "auto")]
     [InlineData("/dev/ttyUSB0", "auto")]
     public void DisplayPort_IsValidated(string stored, string expected)
@@ -239,6 +242,28 @@ public sealed class JsonSettingsStoreSpecTests : IDisposable
         Assert.True(root.GetProperty("startWithWindows").GetBoolean());
         Assert.Equal("v0.2.0", root.GetProperty("lastFlashedFirmware").GetString());
         Assert.True(root.GetProperty("loginPromptShown").GetBoolean());
+    }
+
+    [Fact]
+    public void Save_ReturnsTrue_OnSuccess()
+    {
+        // K18: bool Save(MiniSettings).
+        Assert.True(new JsonSettingsStore(FilePath).Save(new MiniSettings()));
+    }
+
+    [Fact]
+    public void Save_ReturnsFalse_WithoutThrowing_WhenTheFileCannotBeWritten()
+    {
+        // K7/K18: write failure -> false, no throw. A regular file stands where the parent directory should be.
+        var blocker = Path.Combine(_dir, "blocker");
+        File.WriteAllText(blocker, "x");
+        var impossible = Path.Combine(blocker, "sub", "settings.json");
+
+        var result = true;
+        var error = Record.Exception(() => result = new JsonSettingsStore(impossible).Save(new MiniSettings()));
+
+        Assert.Null(error);
+        Assert.False(result);
     }
 
     [Fact]

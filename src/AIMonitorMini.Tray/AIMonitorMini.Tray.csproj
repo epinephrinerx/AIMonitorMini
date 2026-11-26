@@ -15,4 +15,8 @@
     <ProjectReference Include="..\AIMonitorMini.Infrastructure\AIMonitorMini.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="AIMonitorMini.Tray.Tests" />
+  </ItemGroup>
+
 </Project>

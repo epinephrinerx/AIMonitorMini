@@ -17,11 +17,13 @@ public sealed class WindowsNamesSpecTests
     }
 
     [Fact]
-    public void SingleInstance_DefaultMutexName_IsLocalAIMonitorMiniSingleInstance()
+    public void SingleInstance_DefaultMutexName_IsLocalAIMonitorMini_Plus12LowerHex()
     {
-        // SPEC 2.3: mutex name Local\AIMonitorMini.SingleInstance (2.0 derived "Local\<appId>_<hash>").
+        // SPEC K20: 2.0 scheme with appId AIMonitorMini: Local\AIMonitorMini_<12 hex of SHA-256(appId_SID)>.
         using var instance = new NamedMutexSingleInstance();
 
-        Assert.Equal(@"Local\AIMonitorMini.SingleInstance", instance.MutexName);
+        Assert.StartsWith(@"Local\AIMonitorMini_", instance.MutexName, StringComparison.Ordinal);
+        Assert.Matches("^[0-9a-f]{12}$", instance.MutexName[@"Local\AIMonitorMini_".Length..]);
+        Assert.DoesNotContain("AIUsageMonitor", instance.MutexName); // 2.0's name must not leak
     }
 }
