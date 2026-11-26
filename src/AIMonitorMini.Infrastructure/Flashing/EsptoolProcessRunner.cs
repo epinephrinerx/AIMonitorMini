@@ -81,11 +81,11 @@ public sealed class EsptoolProcessRunner : IEsptoolRunner
                 }
             }
 
-            var stdoutTask = ReadStreamLinesAsync(process.StandardOutput, AppendLine, cancellationToken);
-            var stderrTask = ReadStreamLinesAsync(process.StandardError, AppendLine, cancellationToken);
-
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(_timeout);
+
+            var stdoutTask = ReadStreamLinesAsync(process.StandardOutput, AppendLine, timeoutCts.Token);
+            var stderrTask = ReadStreamLinesAsync(process.StandardError, AppendLine, timeoutCts.Token);
 
             var timedOut = false;
             try
@@ -103,13 +103,33 @@ public sealed class EsptoolProcessRunner : IEsptoolRunner
                 throw;
             }
 
-            try
+            if (!timedOut)
             {
-                await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
+                try
+                {
+                    await Task.WhenAll(stdoutTask, stderrTask).WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    timedOut = true;
+                    TryKillProcessTree(process);
+                }
             }
-            catch (OperationCanceledException) when (timedOut)
+
+            if (timedOut)
             {
-                // Expected when process was killed on timeout.
+                try
+                {
+                    await Task.WhenAll(stdoutTask, stderrTask).WaitAsync(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    // Pipe remained open (e.g., orphaned child); proceed with TimedOut.
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // Expected when timeoutCts cancelled the readers.
+                }
             }
 
             string fullLog;

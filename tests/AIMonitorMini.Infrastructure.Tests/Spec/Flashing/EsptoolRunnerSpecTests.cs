@@ -122,4 +122,39 @@ public sealed class EsptoolRunnerSpecTests : IDisposable
 
         Assert.Equal(0, CountProcessesWithCommandLine("-n 41"));
     }
+
+    [Fact]
+    public async Task Timeout_also_covers_output_reading_when_a_child_keeps_the_pipe_open() // SPEC K38.2
+    {
+        // The batch file stays alive while a child inherits stdout/stderr; the 1 s total timeout must still end the run.
+        var bat = Bat("esptool.bat", "start /b ping -n 59 127.0.0.1", "ping -n 59 127.0.0.1 >nul");
+        var runner = new EsptoolProcessRunner(TimeSpan.FromSeconds(1));
+        var sw = Stopwatch.StartNew();
+        var r = await runner.RunAsync(bat, "COM7", @"C:\fw\x.bin");
+        sw.Stop();
+
+        Assert.True(r.TimedOut);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"returned after {sw.Elapsed} (1 s timeout + at most 5 s drain)");
+        for (var i = 0; i < 20 && CountProcessesWithCommandLine("-n 59") > 0; i++)
+        {
+            await Task.Delay(250);
+        }
+
+        Assert.Equal(0, CountProcessesWithCommandLine("-n 59"));
+    }
+
+    [Fact]
+    public async Task Run_does_not_hang_when_the_process_exits_but_a_child_holds_the_pipe() // SPEC K38.2 (orphaned child)
+    {
+        var bat = Bat("esptool.bat", "start /b ping -n 47 127.0.0.1");
+        var runner = new EsptoolProcessRunner(TimeSpan.FromSeconds(1));
+        var sw = Stopwatch.StartNew();
+        var r = await runner.RunAsync(bat, "COM7", @"C:\fw\x.bin");
+        sw.Stop();
+
+        Assert.True(r.TimedOut); // the total timeout covers reading, so an undrained pipe is a timeout
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"returned after {sw.Elapsed}");
+        // The orphaned ping is not a descendant of the already exited batch file, so a tree kill cannot reach it;
+        // it ends by itself after about 47 s. Not asserted.
+    }
 }

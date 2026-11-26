@@ -340,4 +340,19 @@ public sealed class FirmwareFlasherTests
         Assert.Equal(1, h.Feed.ResumeCalls);
         Assert.Empty(h.Settings.Saved);
     }
+
+    [Fact]
+    public async Task Cancel_right_after_pong_does_not_report_success_or_save() // SPEC K38.3 / K24.8
+    {
+        var h = new FlashApi.Harness();
+        using var cts = new CancellationTokenSource();
+        h.Port.PongOnPing = 1;
+        h.Port.OnPing = _ => cts.Cancel(); // the pong is already queued when the token is cancelled
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => h.FlashAsync(ct: cts.Token));
+        Assert.Empty(h.Settings.Saved);
+        Assert.Equal(1, h.Feed.SuspendCalls);
+        Assert.Equal(1, h.Feed.ResumeCalls);
+        Assert.Equal(1, h.Port.Disposed);
+        Assert.True(h.T.IndexOf("close") < h.T.IndexOf("resume"));
+    }
 }

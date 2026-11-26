@@ -27,13 +27,15 @@ public sealed class FirmwareDownloader
 
     private readonly HttpClient _httpClient;
     private readonly string _targetDirectory;
+    private readonly TimeSpan _timeout;
 
-    public FirmwareDownloader(HttpClient httpClient, string targetDirectory)
+    public FirmwareDownloader(HttpClient httpClient, string targetDirectory, TimeSpan? timeout = null)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _targetDirectory = string.IsNullOrWhiteSpace(targetDirectory)
             ? throw new ArgumentException("Target directory is required.", nameof(targetDirectory))
             : targetDirectory;
+        _timeout = timeout ?? BodyReadTimeout;
     }
 
     public static string DefaultTargetDirectory =>
@@ -106,7 +108,7 @@ public sealed class FirmwareDownloader
             }
 
             using var bodyCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            bodyCts.CancelAfter(BodyReadTimeout);
+            bodyCts.CancelAfter(_timeout);
 
             await using (var remoteStream = await response.Content.ReadAsStreamAsync(bodyCts.Token).ConfigureAwait(false))
             await using (var fileStream = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None))
