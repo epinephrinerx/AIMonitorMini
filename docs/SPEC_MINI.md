@@ -480,3 +480,82 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   2. `RefreshAllUseCase` ข้าม client ที่ถูกตัดด้วย `DisabledProviders`/`OnlyProviderId` ได้ (ไม่อยู่ในผลลัพธ์) · K27.7 ใช้กับ client ที่ถูกเรียก
   3. literal `ApiKey` ใน `OpenAiCredentialKind` และ comment ที่อ้าง `OpenAiApiKeyCandidate` ให้ตัดออก (เป็นส่วนของ API key ที่ถูกตัด) ถ้า compile ได้
   4. namespace ตาม K30.4 (ตาม 2.0 ตรงตัว) — เทสต์ปรับตาม
+
+## 21. คำตัดสินต่อ Test Author / Reviewer1 P3 (2026-11-26)
+
+- **K33**
+  1. `IDelay` ใช้ `AIMonitorMini.Application.Time.IDelay` (K31.2) ไฟล์ `src/AIMonitorMini.Application/Time/IDelay.cs` เนื้อหาตรงกับของ P4 ทุกไบต์ · `SystemDelay` อยู่ Infrastructure/Time
+  2. `LoginWindowViewModel` ต้องเปิดเผยต่อแถว: `StatusText` (T6 + `Couldn't check` สำหรับ Unknown), `Hint` (ข้อความคงที่ของ T6 หรือ `Install <tool> and make sure it is on PATH.`
+     สำหรับ ToolMissing โดย `<tool>` = `Claude Code` / `Codex` / `AGY`), `Detail` (ค่าของ provider ไม่ถูกแทน), `CanLogIn` — หน้าต่าง WPF แค่แสดงค่าเหล่านี้
+  3. ViewModel รับ `Func<IReadOnlyDictionary<string, ProviderSnapshot>>` สำหรับ snapshot ล่าสุด และส่งเข้า `GetStatusesAsync` ทุกครั้ง (รวมตอน poll) — AGY จึงเปลี่ยนสถานะได้ ·
+     K4 ตรวจหลัง refresh รอบแรกจบแล้วเท่านั้น
+  4. หน้าต่าง Login re-render ทุกครั้งที่ VM เปลี่ยน (PropertyChanged) — รวมข้อความ `Could not open a terminal.` และแถวที่เปลี่ยนเป็น SignedIn ระหว่าง poll
+  5. refresh มีได้ทีละรอบ (gate): timer/`Refresh now`/เปลี่ยน interval/callback หลัง sign-in ขณะมีรอบกำลังทำ → จองไว้หนึ่งรอบ ทำต่อทันทีเมื่อรอบเดิมจบ (ไม่ซ้อน)
+  6. callback หลัง sign-in: refresh provider นั้น แล้ว **รวม** ผลเข้ากับ snapshot เดิมของ provider อื่น → Build+Publish+อัปเดตเมนู/tooltip
+  7. เมนู tray สร้างใหม่ตอน `Opening` (สถานะจอ, รายชื่อพอร์ต, countdown ปัจจุบัน) · ห้าม dispose เมนูที่เปิดอยู่ · dispose เมนูเก่าทุกครั้งที่แทน · tooltip อัปเดตเมื่อ state ของ feed เปลี่ยน (ตรวจทุก 2 s ได้)
+  8. tooltip ตอนเริ่มใช้ `TooltipText.Build` (ไม่มีข้อความ hard-code)
+  9. `FileLog`: บรรทัดที่ยาวเกิน cap → หมุนแล้วเขียนตัดให้ไฟล์ ≤ cap (K31.5)
+  10. กด Log in ซ้ำได้: เปิด terminal ใหม่และเริ่มนับ 10 นาทีใหม่
+  11. exception ในการตรวจ first-run หลัง tray ขึ้นแล้ว → log และทำงานต่อ ไม่ Shutdown · handler ของ single-instance ใช้ `Dispatcher.BeginInvoke` · การเปิด Flash ซ้ำต้อง idempotent
+- **K34** (เพิ่มจาก Reviewer2 P3)
+  1. ห้ามมี warning ใด (เช่น CS1998 async ที่ไม่มี await) — G8
+  2. instance ที่สองกับ `--flash`: เมื่อ set EventWaitHandle สำเร็จให้จบทันที ไม่ส่ง pipe ซ้ำ · รวมทั้งหมดต้องจบภายใน 5 s (K12)
+  3. callback refresh-provider เรียกเฉพาะเมื่อสถานะ **เปลี่ยน** จากไม่ใช่ SignedIn เป็น SignedIn ระหว่าง poll (แถวที่ SignedIn อยู่แล้วตอนกด Log in → ไม่เรียก)
+
+## 22. คำตัดสินต่อ Reviewer1 P4 (2026-11-26)
+
+- **K35**
+  1. `build_installer.ps1` ต้องมี UTF-8 BOM **หนึ่งชุด** เท่านั้น และ parse ผ่านทั้ง Windows PowerShell 5.1 และ pwsh 7
+  2. อ่าน `VersionPrefix` ให้ทำงานใต้ `Set-StrictMode -Version Latest` (เลือก PropertyGroup ที่มี `VersionPrefix`)
+  3. publish ใส่ `-p:IncludeNativeLibrariesForSelfExtract=true` ให้ portable exe ทำงานเดี่ยวได้ · portable ไม่มี esptool/firmware — หน้าต่าง Flash ของ portable
+     แสดง `esptool.exe is missing. Reinstall AIMonitor Mini.` / ไม่มี bundled firmware ตามกฎเดิม (ยังตรวจออนไลน์ได้)
+  4. ตรวจ prefix ของ K6 กับ `new Uri(url).AbsoluteUri` หลัง normalize (dot segment / `%2e%2e`) ทั้ง catalog และ downloader
+  5. `FirmwareDownloader` ไม่ throw ยกเว้นผู้เรียก cancel: timeout ของ HttpClient, IO/permission ของ cache/โฟลเดอร์ → `Download failed: <สาเหตุสั้น>` · การอ่าน body มี timeout รวม 120 s ·
+     handler ของหน้าต่าง Flash ทุกตัวจับ exception (แสดงข้อความ + log ไม่ crash)
+  6. WMI ล้ม → รายการพอร์ตว่าง + ข้อความ `Could not list serial ports.` · หน้าต่าง Flash ยังเปิดได้และ Flash bundled ได้เมื่อผู้ใช้เลือกพอร์ตเอง (พิมพ์/เลือกจาก SerialPort.GetPortNames)
+  7. ระหว่าง Check online ปิดปุ่ม Download & flash · DownloadAndFlash จับ release ไว้ในตัวแปร local ตั้งแต่เริ่ม
+  8. verify port ต้องถูกปิดทุกกรณีรวม cancel (ก่อน Resume)
+  9. asset ต้องชื่อ `aimonitor-cyd-<tag_name ตามตัวอักษร>.bin` · tag ห้ามมีช่องว่าง · `tag_name` ไม่ใช่ string → `Latest release has no firmware file`
+  10. digest ต้องขึ้นต้นด้วย `sha256:` ตัวเล็ก ตามด้วย 64 hex พอดี (ไม่ trim) — hex เทียบไม่สนตัวพิมพ์
+  11. timeout 180 s ของ `EsptoolProcessRunner` รับจาก constructor (ค่าเริ่ม 180 s) เพื่อทดสอบได้
+  12. ปุ่ม Copy log ปิดระหว่าง flash · Clipboard/Process.Start ห่อ try/catch
+  13. `.iss` uninstall: `taskkill /F /T /IM AIMonitorMini.exe` และ `taskkill /F /IM esptool.exe` ที่อยู่ใต้ `{app}` · ลบค่า Run `AIMonitorMini` ของ HKCU ตอน uninstall ใน `[Code]`
+      (ไม่ใช่ `[Registry]` — installer ยังห้ามเขียน Run key)
+
+## 23. คำตัดสินต่อ Test Author P3 (2026-11-26)
+
+- **K36** Log in แล้ว `TryLaunch` คืน false → แถวนั้นแสดง **Detail** = `Could not open a terminal.` (K16 ชนะ K33.2 ในกรณีนี้ — K33.2 พูดถึง hint ของ ToolMissing) ·
+  ไม่ poll · StatusText คงตามสถานะ · ข้อความนี้อยู่จนกว่าจะ refresh รอบถัดไปหรือกด Log in ใหม่
+
+## 24. คำตัดสินต่อ Reviewer1 P3 รอบสอง (2026-11-26)
+
+- **K37**
+  1. (N1) เมนู tray rebuild ตอน Opening ต้องไม่ throw — dispose รายการเก่าจากสำเนา (ไม่ enumerate collection ที่กำลังถูกแก้) · เมนูแสดงบรรทัด provider ล่าสุดทุกครั้งที่เปิด
+  2. (N2) หน้าต่าง Login re-render เมื่อ **แถวใดก็ได้** เปลี่ยน (row PropertyChanged และ collection changed) ไม่ใช่เฉพาะ VM ระดับหน้าต่าง — `Could not open a terminal.` ต้องเห็นบนหน้าจอ
+  3. (N3) callback refresh-provider (K34.3) อิงสถานะ **ตอนกด Log in**: แถวที่ไม่ใช่ SignedIn ตอนกด → เมื่อ refresh ใด ๆ (poll, Activated, ปุ่ม Refresh) เห็น SignedIn ครั้งแรก
+     ให้เรียก callback หนึ่งครั้งและหยุด poll ของแถวนั้น · แถวที่ SignedIn อยู่แล้วตอนกด → ไม่เรียก
+  4. (N4) `--flash` และ listener ของ instance ที่สองเริ่มก่อน refresh รอบแรก — Flash window เปิดทันที (T9) · prompt Login รอบแรก (K4) ยังรอหลัง refresh รอบแรกตามเดิม
+  5. (N5) instance ที่สอง: ถ้า set event ไม่สำเร็จภายใน 5 s ให้จบเงียบ ๆ ทันที (ไม่ลอง pipe ต่อ) — รวมไม่เกิน 5 s
+  6. (N6) ช่องคิว refresh ต้องไม่ลดรอบเต็มเป็นรอบ provider เดียว: ถ้ามีรอบเต็มในคิว ให้คงรอบเต็ม (provider-only ถูกรวมเข้าไป) · ถ้างานที่รันอยู่ throw งานในคิวยังต้องรันต่อ
+
+## 25. คำตัดสินต่อ Reviewer2 P4 + Inspector B P4 (2026-11-26)
+
+- **K38**
+  1. uninstall ปิด `esptool.exe` เฉพาะตัวที่ ExecutablePath อยู่ใต้ `{app}` (เช่น `powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='esptool.exe'\" | Where-Object { $_.ExecutablePath -like '{app}\*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"`) — ห้าม `taskkill /IM esptool.exe` แบบไม่จำกัด path
+  2. `EsptoolProcessRunner`: timeout รวม (ค่าเริ่ม 180 s) ครอบทั้งการรอ process **และ** การอ่าน stdout/stderr — เมื่อหมดเวลา kill tree แล้วรอ drain ไม่เกิน 5 s จากนั้นคืน `TimedOut` (ไม่ค้าง)
+  3. `FirmwareFlasher`: หลังได้ pong ให้ตรวจ cancellation อีกครั้งก่อนตัดสิน Succeeded/บันทึก `LastFlashedFirmware` — ถูก cancel → OCE ตาม K24.8
+  4. timeout 10 s ของ `FirmwareCatalog` และ 120 s ของ `FirmwareDownloader` รับจาก constructor (optional, ค่าเริ่มตามเดิม) เพื่อทดสอบได้
+
+## 26. คำตัดสินต่อ Reviewer1 P2 รอบสอง (2026-11-26)
+
+- **K39**
+  1. `RefreshAllUseCase`: ใช้ timer เดียว — เมื่อครบ timeout ต้อง **cancel token ของ client ก่อน** คืน `Timed out` เสมอ (K11) · ห้ามมีสอง timer แข่งกัน
+  2. `ClaudeLiveQuotaClient` ส่วนหัวคลาส (ctor, ValidateTimeout/MaxSupportedTimeout, GetSnapshotAsync) ต้องตรง 2.0: Missing/Invalid → `unauthorized: true`,
+     มี `ThrowIfCancellationRequested()` ก่อนแต่ละ branch, timeout เกิน `MaxSupportedTimeout` → `ArgumentOutOfRangeException`
+     · เทสต์ที่ port ห้ามแก้ assertion ของพฤติกรรมที่ยังคงอยู่ — คืน `Assert.True(snapshot.Unauthorized)` และเคส `uint.MaxValue`
+  3. `LoginStatusProvider` ค้น PATH: `Trim().Trim('"')` ก่อนตรวจ `IsPathFullyQualified` (เหมือน `AgyUsageRunner.ResolveExecutable`) ทั้ง claude และ agy
+  4. AGY Unknown: Detail = Error ของ snapshot เมื่อเป็นข้อความคงที่ที่ `AgyQuotaClient` สร้างเอง (ทั้ง 7 ข้อความ) — ให้ย้ายข้อความเหล่านั้นเป็น `const` ใน `AgyQuotaClient` แล้วอ้างจาก allowlist
+  5. header `// Ported from AIMonitor 2.0 <path>` ทุกไฟล์ใต้ `src/**/Providers/**` ที่มาจาก 2.0
+  6. nit ทั้งหมดให้คืนพฤติกรรม 2.0: signed-in ไม่มี executable → configured true + Connected · Limited → configured false, ไม่มี error, เหตุผลอยู่ใน hint ·
+     ThrowIfCancellationRequested ก่อน early return · port `Meters_GoldenCodexRateLimitsFixture_MapsEveryWindowInServerOrder` พร้อม fixture (สังเคราะห์)
+  7. ห้าม log / แสดง `ProviderSnapshot` หรือ `DetectionInfo` ทั้งก้อน (`ToString()`) ที่ใดเลย — log ได้เฉพาะข้อความคงที่ + ชื่อชนิด exception (ย้ำ K30.10)
