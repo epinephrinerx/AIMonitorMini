@@ -303,7 +303,7 @@ public sealed class BusyPortPrompterSpecTests
         Assert.Equal(1, _askForce);
         Assert.Empty(_procs.ForceCalls);
         Assert.Equal(0, _retry);
-// whether a decline shows a balloon is not specified (P6): not asserted
+        Assert.DoesNotContain("Could not close AIMonitor.", _notes); // K46: Cancel shows no balloon
     }
 
     [Fact]
