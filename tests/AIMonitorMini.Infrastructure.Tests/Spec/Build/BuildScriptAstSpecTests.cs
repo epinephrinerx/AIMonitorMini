@@ -136,11 +136,12 @@ public sealed class BuildScriptAstSpecTests : IDisposable
     }
 
     [Fact]
-    public void Installer_outputs_are_copied_under_installer_out() // SPEC 5.2
+    public void Installer_output_only_goes_under_installer_out_and_no_portable_copy() // SPEC 5.2, superseded by R-MINI-006 / K44.16
     {
         var s = Script();
         Assert.Contains("installer_out", s);
-        Assert.Matches(@"""AIMonitorMini \$appVersion\.exe""", s); // portable copy name
+        Assert.DoesNotMatch(@"""AIMonitorMini \$appVersion\.exe""", s); // no portable copy name any more
+        Assert.Contains(@"^AIMonitorMini \d+\.\d+\.\d+\.exe$", s); // cleanup of old portable files, exact regex
         Assert.Matches(@"tools\\esptool", s);
         Assert.Matches(@"""firmware""", s);
     }

@@ -42,17 +42,19 @@
                        VerticalAlignment="Center"
                        Margin="0,0,8,0" />
             <ComboBox Grid.Column="1"
-                      ItemsSource="{Binding Ports}"
-                      SelectedItem="{Binding SelectedPort}"
+                      ItemsSource="{Binding PortChoices}"
+                      SelectedItem="{Binding SelectedPortChoice}"
                       DisplayMemberPath="DisplayLabel"
                       IsEnabled="{Binding IsIdle}" />
             <Button Grid.Column="2"
                     Content="Refresh"
                     Margin="8,0,0,0"
                     Padding="10,4"
-                    IsEnabled="{Binding IsIdle}"
+                    IsEnabled="{Binding CanRefreshPorts}"
                     Click="OnRefreshPortsClick" />
         </Grid>
+
+        <Button Grid.Row="1" Content="Find free ports" HorizontalAlignment="Right" Margin="0,34,0,0" IsEnabled="{Binding CanFindFreePorts}" Click="OnFindFreePortsClick" />
 
         <StackPanel Grid.Row="2" Margin="0,0,0,10">
             <TextBlock Text="{Binding PortWarning}"
