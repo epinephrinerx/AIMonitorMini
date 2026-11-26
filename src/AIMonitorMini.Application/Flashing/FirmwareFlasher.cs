@@ -237,7 +237,7 @@ public sealed class FirmwareFlasher
                         }
                     }
                 }
-                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                catch (Exception)
                 {
                     try
                     {
@@ -249,6 +249,7 @@ public sealed class FirmwareFlasher
                     }
 
                     connection = null;
+                    cancellationToken.ThrowIfCancellationRequested();
                 }
             }
         }
