@@ -96,23 +96,101 @@ public sealed class IssUninstallSpecTests
 
     // ---- best effort: reassemble the PowerShell command from the Pascal literals and parse it ----
 
-    private static string AssembleCommand(string escapedApp)
+    /// <summary>Evaluates the Pascal string expression assigned to Params (literals joined by +, up to its ';').</summary>
+    private static string EvaluateParams(string escapedApp)
     {
         var step = UninstallStepBody();
-        var cut = Regex.Match(step, @"\busPostUninstall\b").Index;
-        var literals = Regex.Matches(cut > 0 ? step[..cut] : step, @"'(?:[^']|'')*'");
-        var parts = literals.Select(m => m.Value[1..^1].Replace("''", "'")).ToList();
-        var joined = string.Join("\u0001", parts); // \u0001 marks where Pascal concatenates a variable (the escaped app path)
-        var cmd = joined.Replace("\u0001", escapedApp);
-        var i = cmd.IndexOf("-Command", StringComparison.OrdinalIgnoreCase);
-        Assert.True(i >= 0, "could not find a powershell -Command template in the usUninstall step");
-        var body = cmd[(i + "-Command".Length)..].Trim();
-        if (body.StartsWith('"') && body.EndsWith('"'))
+        var m = Regex.Match(step, @"\bParams\s*:=");
+        Assert.True(m.Success, "no Params := assignment in the usUninstall step");
+        var sb = new System.Text.StringBuilder();
+        var i = m.Index + m.Length;
+        while (i < step.Length && step[i] != ';')
         {
-            body = body[1..^1].Replace("\"\"", "\"");
+            var c = step[i];
+            if (c == '\'')
+            {
+                i++;
+                while (true)
+                {
+                    if (step[i] == '\'')
+                    {
+                        if (i + 1 < step.Length && step[i + 1] == '\'') { sb.Append('\''); i += 2; continue; }
+                        i++;
+                        break;
+                    }
+
+                    sb.Append(step[i++]);
+                }
+            }
+            else if (char.IsLetter(c) || c == '_')
+            {
+                while (i < step.Length && (char.IsLetterOrDigit(step[i]) || step[i] == '_')) { i++; }
+                sb.Append(escapedApp); // the only variable in the expression is the app path
+            }
+            else
+            {
+                i++; // whitespace and '+'
+            }
         }
 
-        return body;
+        return sb.ToString();
+    }
+
+    /// <summary>Splits a command line the way CommandLineToArgvW / the .NET runtime does (backslash and quote rules).</summary>
+    private static List<string> SplitArgv(string commandLine)
+    {
+        var args = new List<string>();
+        var cur = new System.Text.StringBuilder();
+        var inArg = false;
+        var inQuote = false;
+        var i = 0;
+        while (i < commandLine.Length)
+        {
+            var c = commandLine[i];
+            if (c == '\\')
+            {
+                var n = 0;
+                while (i < commandLine.Length && commandLine[i] == '\\') { n++; i++; }
+                inArg = true;
+                if (i < commandLine.Length && commandLine[i] == '"')
+                {
+                    cur.Append('\\', n / 2);
+                    if (n % 2 == 1) { cur.Append('"'); i++; }
+                }
+                else
+                {
+                    cur.Append('\\', n);
+                }
+            }
+            else if (c == '"')
+            {
+                inArg = true;
+                inQuote = !inQuote;
+                i++;
+            }
+            else if (char.IsWhiteSpace(c) && !inQuote)
+            {
+                if (inArg) { args.Add(cur.ToString()); cur.Clear(); inArg = false; }
+                i++;
+            }
+            else
+            {
+                inArg = true;
+                cur.Append(c);
+                i++;
+            }
+        }
+
+        if (inArg) { args.Add(cur.ToString()); }
+        return args;
+    }
+
+    private static string AssembleCommand(string escapedApp)
+    {
+        var argv = SplitArgv(EvaluateParams(escapedApp));
+        var i = argv.FindIndex(a => a.Equals("-Command", StringComparison.OrdinalIgnoreCase));
+        Assert.True(i >= 0 && i + 1 < argv.Count, "no -Command argument in Params: " + string.Join(" | ", argv));
+        return string.Join(" ", argv.Skip(i + 1)); // powershell.exe joins everything after -Command
     }
 
     [Theory]
