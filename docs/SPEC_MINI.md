@@ -709,3 +709,9 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   - `DoNothing` → ไม่ flash · StatusMessage `"Flash cancelled."`
   - การกด Flash ครั้งถัดไปผ่านการยืนยันของ window ตามเดิม (ข้อความยืนยันระบุชื่อพอร์ตที่เลือกอยู่)
 - **K46** ผู้ใช้กด `"Cancel"` ในหน้าต่าง force close → ไม่แสดง balloon ใด ๆ (เป็นการเลือกของผู้ใช้) · balloon `"Could not close AIMonitor."` แสดงเฉพาะเมื่อ `ForceClose` คืน false
+- **K47** (API ของ `BusyPortPrompter` — แทนส่วนที่ขัดใน P7)
+  - constructor = 7 delegate ตาม P7 ตามลำดับเดิม ตามด้วย optional สองตัว: `Func<bool>? isFeedConnected = null`, `Func<bool>? isFlashBusy = null`
+  - `public Task OnBusyPortsChangedAsync(IReadOnlyList<string> ports, bool feedConnected)` ตาม P7 (คงไว้)
+  - "feed connected" ณ เวลาตรวจซ้ำ = ค่า `feedConnected` ล่าสุดที่ถูกส่งเข้ามา **หรือ** `isFeedConnected?.Invoke() == true`
+  - `isFlashBusy?.Invoke() == true` → ไม่แสดงหน้าต่าง (K44.9) และไม่ลงมือ
+  - `BusyPortChoice` มีสามค่าเท่านั้น `{ CloseMonitor, FindAnotherPort, DoNothing }` — ปุ่ม "Cancel" ของหน้า Flash = `DoNothing` (K45)
