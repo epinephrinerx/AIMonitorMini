@@ -1,0 +1,200 @@
+using AIMonitorMini.Application.Login;
+using static AIMonitorMini.Tray.Tests.Spec.TrayAdapter;
+
+namespace AIMonitorMini.Tray.Tests.Spec;
+
+/// <summary>SPEC T6 (§4), K3, K16 (§7), K29 (§17). Virtual time only: the fake IDelay advances the fake IClock.</summary>
+public sealed class LoginWindowViewModelSpecTests
+{
+    private static readonly LoginCommand ClaudeCmd = new(@"C:\Tools\claude.exe", ["auth", "login"]);
+    private static readonly LoginCommand CodexCmd = new(@"C:\Tools\codex.exe", ["login"]);
+
+    private static LoginHarness Harness(params LoginStatus[] statuses)
+    {
+        var h = new LoginHarness();
+        h.Provider.Statuses = statuses;
+        return h;
+    }
+
+    // ---------- status texts (T6, K3) ----------
+
+    [Theory]
+    [InlineData(LoginState.SignedIn, "Signed in")]
+    [InlineData(LoginState.NotSignedIn, "Not signed in")]
+    [InlineData(LoginState.Expired, "Expired")]
+    [InlineData(LoginState.ToolMissing, "Not installed")]
+    [InlineData(LoginState.Checking, "Checking...")]
+    [InlineData(LoginState.Unknown, "Couldn't check")] // SPEC K3 / K29
+    public async Task StatusText_ByState(LoginState state, string text)
+    {
+        var h = Harness(Status("claude", state, "detail text", state == LoginState.ToolMissing ? null : ClaudeCmd));
+        await h.RefreshAsync();
+        Assert.Equal(text, h.RowOf("claude").StatusText); // SPEC T6
+    }
+
+    [Fact]
+    public async Task Detail_IsShownFromStatus()
+    {
+        var h = Harness(Status("agy", LoginState.NotSignedIn, "Rate limited"));
+        await h.RefreshAsync();
+        Assert.Equal("Rate limited", h.RowOf("agy").Detail); // SPEC T6 "Detail"
+    }
+
+    // ---------- fixed hints (T6) ----------
+
+    [Theory]
+    [InlineData("claude", "Signs in through Claude Code. AIMonitor Mini only reads that login.")]
+    [InlineData("openai", "Signs in with your ChatGPT account through Codex. AIMonitor Mini only reads that login.")]
+    [InlineData("agy", "Opens AGY; sign in when it asks. AIMonitor Mini only reads that login.")]
+    public async Task Hint_FixedPerProvider(string id, string hint)
+    {
+        var h = Harness(Status(id, LoginState.NotSignedIn, "x", ClaudeCmd));
+        await h.RefreshAsync();
+        Assert.Equal(hint, h.RowOf(id).Hint); // SPEC T6 exact strings
+    }
+
+    [Theory]
+    [InlineData("claude")]
+    [InlineData("openai")]
+    [InlineData("agy")]
+    public async Task Hint_ToolMissing_IsInstallHint(string id)
+    {
+        var h = Harness(Status(id, LoginState.ToolMissing, "x", null));
+        await h.RefreshAsync();
+        // SPEC T6: `Install <tool> and make sure it is on PATH.`
+        Assert.Matches(@"^Install \S.* and make sure it is on PATH\.$", h.RowOf(id).Hint);
+    }
+
+    // ---------- Log in button ----------
+
+    [Fact]
+    public async Task LogIn_Disabled_WhenLoginCommandNull_AndNeverLaunches()
+    {
+        var h = Harness(Status("agy", LoginState.ToolMissing, "Install agy", null));
+        await h.RefreshAsync();
+        Assert.False(h.RowOf("agy").CanLogIn); // SPEC T6
+        await h.LogInAsync("agy");
+        Assert.Empty(h.Launcher.Launched);
+    }
+
+    [Fact]
+    public async Task LogIn_Enabled_WhenCommandPresent_AndLaunchesThatCommand()
+    {
+        var h = Harness(Status("claude", LoginState.NotSignedIn, "x", ClaudeCmd), Status("openai", LoginState.NotSignedIn, "y", CodexCmd));
+        await h.RefreshAsync();
+        Assert.True(h.RowOf("claude").CanLogIn);
+
+        await h.LogInAsync("openai");
+
+        Assert.Same(CodexCmd, Assert.Single(h.Launcher.Launched)); // SPEC T6/V7: that row's command, only that row
+    }
+
+    [Fact]
+    public async Task LogIn_LaunchFails_ShowsCouldNotOpenTerminal_AndDoesNotPoll()
+    {
+        var h = Harness(Status("claude", LoginState.NotSignedIn, "orig", ClaudeCmd));
+        await h.RefreshAsync();
+        h.Launcher.Result = false;
+        var callsBefore = h.Provider.Calls;
+
+        await h.LogInAsync("claude");
+
+        Assert.Equal("Could not open a terminal.", h.RowOf("claude").Detail); // SPEC K16
+        Assert.Empty(h.Delay.Requested);                                      // SPEC K16: no 5 s checks
+        Assert.Equal(callsBefore, h.Provider.Calls);
+        Assert.Empty(h.Refreshed);
+    }
+
+    // ---------- polling (T6) ----------
+
+    [Fact]
+    public async Task AfterLogIn_ReChecksEvery5Seconds_AndStopsAfter10Minutes()
+    {
+        var h = Harness(Status("claude", LoginState.NotSignedIn, "x", ClaudeCmd));
+        await h.RefreshAsync();
+        var callsBefore = h.Provider.Calls;
+        var start = h.Clock.UtcNow;
+
+        await h.LogInAsync("claude");
+
+        Assert.All(h.Delay.Requested, d => Assert.Equal(TimeSpan.FromSeconds(5), d)); // SPEC T6: every 5 s
+        // SPEC T6: stop after 10 min = 120 intervals of 5 s (allow one either side for an inclusive/exclusive bound).
+        Assert.InRange(h.Delay.Requested.Count, 119, 121);
+        Assert.InRange(h.Provider.Calls - callsBefore, 119, 121);
+        var elapsed = h.Clock.UtcNow - start;
+        Assert.InRange(elapsed, TimeSpan.FromMinutes(10) - TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(10) + TimeSpan.FromSeconds(5));
+
+        // Nothing continues after it stopped.
+        var calls = h.Provider.Calls;
+        await Task.Delay(100);
+        Assert.Equal(calls, h.Provider.Calls);
+        Assert.Empty(h.Refreshed); // never SignedIn -> no provider refresh
+    }
+
+    [Fact]
+    public async Task Polling_OnSignedIn_StopsAndRefreshesThatProviderOnce()
+    {
+        var h = Harness(Status("claude", LoginState.NotSignedIn, "x", ClaudeCmd), Status("openai", LoginState.NotSignedIn, "y", CodexCmd));
+        await h.RefreshAsync();
+        const int signedInAfterDelay = 3;
+        h.Delay.OnDelay = n =>
+        {
+            if (n == signedInAfterDelay)
+            {
+                h.Provider.Statuses = [Status("claude", LoginState.SignedIn, "ok", ClaudeCmd), Status("openai", LoginState.NotSignedIn, "y", CodexCmd)];
+            }
+        };
+
+        await h.LogInAsync("claude");
+
+        Assert.Equal(["claude"], h.Refreshed);                          // SPEC T6/K29: callback once, for that provider id
+        Assert.Equal("Signed in", h.RowOf("claude").StatusText);
+        Assert.InRange(h.Delay.Requested.Count, signedInAfterDelay, signedInAfterDelay + 1); // SPEC T6: polling stopped on SignedIn
+        var calls = h.Provider.Calls;
+        await Task.Delay(100);
+        Assert.Equal(calls, h.Provider.Calls);
+        Assert.Equal(["claude"], h.Refreshed);
+    }
+
+    [Fact]
+    public async Task Polling_SignedInAtNextCheck_FirstPoll_RefreshesImmediately()
+    {
+        var h = Harness(Status("claude", LoginState.NotSignedIn, "x", ClaudeCmd));
+        await h.RefreshAsync();
+        h.Delay.OnDelay = n =>
+        {
+            if (n == 1) h.Provider.Statuses = [Status("claude", LoginState.SignedIn, "ok", ClaudeCmd)];
+        };
+
+        await h.LogInAsync("claude");
+
+        Assert.Equal(["claude"], h.Refreshed); // SPEC T6: refresh that provider "immediately" when it turns SignedIn
+    }
+
+    // ---------- re-check triggers ----------
+
+    [Fact]
+    public async Task Refresh_ReChecksStatuses_AndUpdatesRows()
+    {
+        var h = Harness(Status("claude", LoginState.NotSignedIn, "x", ClaudeCmd));
+        await h.RefreshAsync();
+        var calls = h.Provider.Calls;
+        h.Provider.Statuses = [Status("claude", LoginState.SignedIn, "ok", ClaudeCmd)];
+
+        await h.RefreshAsync();
+
+        Assert.Equal(calls + 1, h.Provider.Calls);                       // SPEC T6: Refresh -> re-check
+        Assert.Equal("Signed in", h.RowOf("claude").StatusText);
+        Assert.Empty(h.Delay.Requested);                                 // no polling without Log in
+    }
+
+    [Fact]
+    public async Task Refresh_WithoutLogIn_DoesNotCallRefreshProviderCallback()
+    {
+        var h = Harness(Status("claude", LoginState.NotSignedIn, "x", ClaudeCmd));
+        await h.RefreshAsync();
+        h.Provider.Statuses = [Status("claude", LoginState.SignedIn, "ok", ClaudeCmd)];
+        await h.RefreshAsync();
+        Assert.Empty(h.Refreshed); // SPEC T6 ties the callback to the Log in flow; see open question Q4
+    }
+}
