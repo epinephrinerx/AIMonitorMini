@@ -4,6 +4,8 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
 using AIMonitorMini.Application.Flashing;
+using AIMonitorMini.Application.Display;
+using AIMonitorMini.Tray.Presentation;
 
 namespace AIMonitorMini.Tray.Flash;
 
@@ -37,6 +39,13 @@ public sealed class FlashViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public ObservableCollection<BoardPort> Ports { get; }
+    public ObservableCollection<PortChoice> PortChoices { get; } = [];
+    public bool IsScanning { get; private set; }
+    public PortChoice? SelectedPortChoice
+    {
+        get => PortChoices.FirstOrDefault(choice => ReferenceEquals(choice.Port, SelectedPort) || choice.Port == SelectedPort);
+        set { if (value is not null) SelectedPort = value.Port; }
+    }
 
     public BoardPort? SelectedPort
     {
@@ -47,6 +56,7 @@ public sealed class FlashViewModel : INotifyPropertyChanged
             {
                 OnPropertyChanged(nameof(CanFlashBundled));
                 OnPropertyChanged(nameof(CanFlashOnline));
+                OnPropertyChanged(nameof(SelectedPortChoice));
             }
         }
     }
@@ -183,9 +193,11 @@ public sealed class FlashViewModel : INotifyPropertyChanged
         }
 
         Ports.Clear();
+        PortChoices.Clear();
         foreach (var port in found)
         {
             Ports.Add(port);
+            PortChoices.Add(new PortChoice(port, null));
         }
 
         if (wmiFailed)
@@ -205,6 +217,23 @@ public sealed class FlashViewModel : INotifyPropertyChanged
             > 1 => BoardPortClassifier.MultipleBoardsWarningMessage,
             _ => null,
         };
+    }
+
+    public async Task FindFreePortsAsync()
+    {
+        if (!IsIdle || IsCheckingOnline) return;
+        IsScanning = true; OnPropertyChanged(nameof(IsScanning));
+        try
+        {
+            var entries = await Task.Run(_deps.Scanner.Scan);
+            PortChoices.Clear();
+            foreach (var entry in entries) PortChoices.Add(new PortChoice(entry.Port, entry.Availability));
+            var picked = PortAvailabilityScanner.PickBoard(entries);
+            if (picked is null) { PortWarning = BoardPortClassifier.NoBoardFoundMessage; return; }
+            SelectedPort = picked;
+            OnPropertyChanged(nameof(SelectedPortChoice));
+        }
+        finally { IsScanning = false; OnPropertyChanged(nameof(IsScanning)); }
     }
 
     public async Task CheckOnlineAsync(CancellationToken cancellationToken = default)
@@ -278,6 +307,7 @@ public sealed class FlashViewModel : INotifyPropertyChanged
                 return;
             }
 
+            if (!await ConfirmPortAvailabilityAsync(port.PortName, cancellationToken)) return;
             await RunFlashCoreAsync(
                 port.PortName,
                 download.FilePath,
@@ -300,12 +330,37 @@ public sealed class FlashViewModel : INotifyPropertyChanged
         ProgressPercent = 0;
         try
         {
+            if (!await ConfirmPortAvailabilityAsync(portName, cancellationToken)) return;
             await RunFlashCoreAsync(portName, binPath, firmwareVersion, cancellationToken);
         }
         finally
         {
             IsFlashing = false;
         }
+    }
+
+    private async Task<bool> ConfirmPortAvailabilityAsync(string portName, CancellationToken cancellationToken)
+    {
+        var entry = await Task.Run(() => _deps.Scanner.Scan().FirstOrDefault(x => string.Equals(x.Port.PortName, portName, StringComparison.OrdinalIgnoreCase)), cancellationToken);
+        if (entry?.Availability != PortAvailability.Busy || _deps.LegacyMonitor.Find().Count == 0) return true;
+        var choice = await _deps.AskBusy([portName]);
+        if (choice == BusyPortChoice.Cancel) return false;
+        if (choice == BusyPortChoice.FindAnotherPort)
+        {
+            var entries = await Task.Run(_deps.Scanner.Scan, cancellationToken);
+            var replacement = PortAvailabilityScanner.PickBoard(entries);
+            if (replacement is not null) SelectedPort = replacement;
+            return false;
+        }
+        var targets = _deps.LegacyMonitor.Find();
+        if (targets.Count == 0) return true;
+        try
+        {
+            if (await _deps.LegacyMonitor.RequestCloseAsync(targets, TimeSpan.FromSeconds(10), cancellationToken)) return true;
+            if (await _deps.AskForceClose() && _deps.LegacyMonitor.ForceClose(targets)) return true;
+        }
+        catch (OperationCanceledException) { throw; }
+        return false;
     }
 
     private async Task RunFlashCoreAsync(
