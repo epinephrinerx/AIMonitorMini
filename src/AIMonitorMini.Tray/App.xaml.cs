@@ -3,12 +3,14 @@ using System.Net.Http;
 using System.Windows;
 using System.Windows.Forms;
 using AIMonitorMini.Application.Display;
+using AIMonitorMini.Application.Flashing;
 using AIMonitorMini.Application.Login;
 using AIMonitorMini.Application.Providers;
 using AIMonitorMini.Application.Settings;
 using AIMonitorMini.Application.Time;
 using AIMonitorMini.Application.Windows;
 using AIMonitorMini.Infrastructure.Display;
+using AIMonitorMini.Infrastructure.Flashing;
 using AIMonitorMini.Infrastructure.Login;
 using AIMonitorMini.Infrastructure.Providers.Agy;
 using AIMonitorMini.Infrastructure.Providers.Claude;
@@ -17,6 +19,7 @@ using AIMonitorMini.Infrastructure.Settings;
 using AIMonitorMini.Infrastructure.Time;
 using AIMonitorMini.Infrastructure.Windows;
 using AIMonitorMini.Infrastructure.Logging;
+using AIMonitorMini.Tray.Flash;
 using AIMonitorMini.Tray.Presentation;
 using Drawing = System.Drawing;
 
@@ -48,7 +51,7 @@ public partial class App : System.Windows.Application
     private bool _flashOpen;
     private LoginWindow? _loginWindow;
     private EventWaitHandle? _flashSignal;
-    private readonly IFlashWindowOpener _flash = new NoOpFlashWindowOpener();
+    private IFlashWindowOpener? _flash;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -92,6 +95,16 @@ public partial class App : System.Windows.Application
                 new ProviderRegistration("agy", "Antigravity", agy)], clock);
             _loginProvider = new LoginStatusProvider(profile, clock);
             _loginLauncher = new ConsoleLoginLauncher();
+            var delay = new SystemDelay();
+            var appVersion = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+            _flash = new FlashWindowOpener(new FlashDependencies(
+                new WmiBoardPortFinder(),
+                new FirmwareFlasher(_feed, new EsptoolProcessRunner(), new SerialPortDisplayPort(), clock, delay, _store),
+                new FirmwareCatalog(_http),
+                new FirmwareDownloader(_http, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIMonitorMini", "firmware")),
+                _store,
+                AppContext.BaseDirectory,
+                appVersion));
             CreateTray();
             _trayStarted = true;
             _timer = new System.Threading.Timer(_ => _ = Dispatcher.BeginInvoke(async () => await RefreshAsync()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -218,7 +231,7 @@ public partial class App : System.Windows.Application
     {
         if (_flashOpen) return;
         _flashOpen = true;
-        try { _flash.ShowOrActivate(); }
+        try { _flash?.ShowOrActivate(); }
         finally { _flashOpen = false; }
     }
     protected override void OnExit(ExitEventArgs e)
@@ -229,4 +242,3 @@ public partial class App : System.Windows.Application
 }
 
 public interface IFlashWindowOpener { void ShowOrActivate(); }
-internal sealed class NoOpFlashWindowOpener : IFlashWindowOpener { public void ShowOrActivate() { } }

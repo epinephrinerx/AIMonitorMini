@@ -1,0 +1,14 @@
+{
+  "esptool": {
+    "version": "v5.7.0",
+    "fileName": "esptool-v5.7.0-windows-amd64.zip",
+    "url": "https://github.com/espressif/esptool/releases/download/v5.7.0/esptool-v5.7.0-windows-amd64.zip",
+    "sha256": "c97911246149141eab535b3a6dd5367cd3c16ba17098bce27ac6af780708c9e9"
+  },
+  "firmware": {
+    "version": "v0.2.0",
+    "fileName": "aimonitor-cyd-v0.2.0.bin",
+    "url": "https://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/v0.2.0/aimonitor-cyd-v0.2.0.bin",
+    "sha256": "9778201bb55badc72418c8bcf497796dabeaf2b56f390e02ba803442082fd6b6"
+  }
+}
