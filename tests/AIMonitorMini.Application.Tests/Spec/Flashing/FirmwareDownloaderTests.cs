@@ -1,0 +1,225 @@
+using System.Net;
+
+namespace AIMonitorMini.Application.Tests.Spec.Flashing;
+
+/// <summary>SPEC F5, K15, K6 (R-MINI-002 criterion 8).</summary>
+public sealed class FirmwareDownloaderTests : IDisposable
+{
+    // Oracle: printf 'AIMonitorMini-firmware-fixture-v1' | sha256sum
+    private static readonly byte[] Good = "AIMonitorMini-firmware-fixture-v1"u8.ToArray();
+    private const string GoodHash = "c4acd0599f1f820c3d7f9a1e3215d8b4cceba50030d57261e31878d1f6c03667";
+
+    // Oracle: printf 'AIMonitorMini-firmware-fixture-TAMPERED' | sha256sum
+    private static readonly byte[] Bad = "AIMonitorMini-firmware-fixture-TAMPERED"u8.ToArray();
+    private const string BadHash = "987db584f4d43a6f84d41138463c9fb046962e77c30fe1cdfaecfa97e1e5faa9";
+
+    private const string Asset = "aimonitor-cyd-v0.3.0.bin";
+    private static readonly string Url = FlashApi.DownloadPrefix + "v0.3.0/" + Asset;
+
+    private readonly string _cache = Path.Combine(Path.GetTempPath(), "aimm-dl-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_cache)) { Directory.Delete(_cache, true); }
+    }
+
+    private string Final => Path.Combine(_cache, Asset);
+
+    private static OnlineFirmware Rel(string? digest, long size = 33, string url = "") =>
+        FlashApi.Release("v0.3.0", Asset, url.Length == 0 ? Url : url, digest, size);
+
+    private static (FakeHandler, HttpClient) Client(Func<HttpRequestMessage, HttpResponseMessage> f)
+    {
+        var h = new FakeHandler(f);
+        return (h, new HttpClient(h));
+    }
+
+    private void AssertNoFilesLeft()
+    {
+        var files = Directory.Exists(_cache) ? Directory.GetFiles(_cache) : [];
+        Assert.Empty(files); // neither the final file nor a .part
+    }
+
+    [Fact]
+    public async Task Matching_digest_downloads_to_cache_without_part_file() // SPEC F5
+    {
+        var (h, http) = Client(_ => FakeHandler.Bytes(Good));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash));
+        Assert.Null(error);
+        Assert.Equal(Final, path);
+        Assert.Equal(Good, File.ReadAllBytes(Final));
+        Assert.Equal([Final], Directory.GetFiles(_cache)); // .part renamed away
+        var req = Assert.Single(h.Requests);
+        Assert.Equal(Url, req.Uri);
+        Assert.DoesNotContain("Authorization", req.Headers.Keys, StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Digest_hex_compared_case_insensitively() // SPEC F5
+    {
+        var (_, http) = Client(_ => FakeHandler.Bytes(Good));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash.ToUpperInvariant()));
+        Assert.Null(error);
+        Assert.Equal(Final, path);
+    }
+
+    [Fact]
+    public async Task Mismatch_deletes_file_and_rejects() // SPEC F5
+    {
+        var (_, http) = Client(_ => FakeHandler.Bytes(Bad));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash));
+        Assert.Null(path);
+        Assert.Contains(FlashApi.IntegrityText, error);
+        AssertNoFilesLeft();
+    }
+
+    [Fact]
+    public async Task Missing_digest_is_rejected() // SPEC F5
+    {
+        var (_, http) = Client(_ => FakeHandler.Bytes(Good));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel(null));
+        Assert.Null(path);
+        Assert.Contains(FlashApi.NoChecksumText, error);
+        AssertNoFilesLeft();
+    }
+
+    [Fact]
+    public async Task Missing_digest_rejects_even_when_cached_file_exists() // SPEC F5/K15: no digest => never flash
+    {
+        Directory.CreateDirectory(_cache);
+        File.WriteAllBytes(Final, Good);
+        var (h, http) = Client(_ => FakeHandler.Bytes(Good));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel(null));
+        Assert.Null(path);
+        Assert.Contains(FlashApi.NoChecksumText, error);
+    }
+
+    [Theory]
+    [InlineData("md5:d41d8cd98f00b204e9800998ecf8427e")]
+    [InlineData("sha256:c4acd0599f1f820c3d7f9a1e3215d8b4cceba50030d57261e31878d1f6c0366")] // 63 hex
+    [InlineData("sha256:zzzzd0599f1f820c3d7f9a1e3215d8b4cceba50030d57261e31878d1f6c03667")] // non-hex
+    [InlineData("c4acd0599f1f820c3d7f9a1e3215d8b4cceba50030d57261e31878d1f6c03667")] // no prefix
+    [InlineData("")]
+    public async Task Malformed_digest_is_rejected_and_nothing_kept(string digest) // SPEC F5: must be sha256:<64 hex>
+    {
+        var (_, http) = Client(_ => FakeHandler.Bytes(Good));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel(digest));
+        Assert.Null(path);
+        Assert.False(string.IsNullOrWhiteSpace(error)); // which of the two messages applies is an open question
+        AssertNoFilesLeft();
+    }
+
+    [Fact]
+    public async Task Declared_size_over_8MB_is_refused_before_flashing() // SPEC K15
+    {
+        var (_, http) = Client(_ => FakeHandler.Bytes(Good));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash, size: 9_000_000));
+        Assert.Null(path);
+        Assert.Equal(FlashApi.TooLargeText, error);
+        AssertNoFilesLeft();
+    }
+
+    [Fact]
+    public async Task Streamed_over_8MB_stops_and_removes_part() // SPEC K15 "หรือสตรีมเกิน 8 MB"
+    {
+        var big = new byte[9_000_000];
+        // Declared size lies (small); the stream is larger than 8 MB.
+        var (_, http) = Client(_ => FakeHandler.Bytes(big));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash, size: 33));
+        Assert.Null(path);
+        Assert.Equal(FlashApi.TooLargeText, error);
+        AssertNoFilesLeft();
+    }
+
+    [Fact]
+    public async Task Interrupted_download_removes_part() // SPEC K15
+    {
+        var (_, http) = Client(_ => FakeHandler.Broken(Good[..10]));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash));
+        Assert.Null(path);
+        Assert.StartsWith(FlashApi.DownloadFailedPrefix, error);
+        AssertNoFilesLeft();
+    }
+
+    [Fact]
+    public async Task Http_error_is_download_failed() // SPEC K15
+    {
+        var (_, http) = Client(_ => FakeHandler.Bytes([], HttpStatusCode.NotFound));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash));
+        Assert.Null(path);
+        Assert.StartsWith(FlashApi.DownloadFailedPrefix, error);
+        AssertNoFilesLeft();
+    }
+
+    [Fact]
+    public async Task Network_exception_is_download_failed() // SPEC K15
+    {
+        var (_, http) = Client(_ => throw new HttpRequestException("No such host is known."));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash));
+        Assert.Null(path);
+        Assert.StartsWith(FlashApi.DownloadFailedPrefix, error);
+        AssertNoFilesLeft();
+    }
+
+    [Fact]
+    public async Task Valid_cached_file_is_reverified_and_not_redownloaded() // SPEC K15
+    {
+        Directory.CreateDirectory(_cache);
+        File.WriteAllBytes(Final, Good);
+        var (h, http) = Client(_ => FakeHandler.Bytes(Good));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash));
+        Assert.Null(error);
+        Assert.Equal(Final, path);
+        Assert.Empty(h.Requests);
+    }
+
+    [Fact]
+    public async Task Corrupt_cached_file_is_redownloaded() // SPEC K15: mismatch => delete + download again
+    {
+        Directory.CreateDirectory(_cache);
+        File.WriteAllBytes(Final, Bad);
+        var (h, http) = Client(_ => FakeHandler.Bytes(Good));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash));
+        Assert.Null(error);
+        Assert.Equal(Good, File.ReadAllBytes(path!));
+        Assert.Single(h.Requests);
+    }
+
+    [Fact]
+    public async Task Cache_checked_against_current_digest_every_time() // SPEC K15 "ทุกครั้ง"
+    {
+        var (h, http) = Client(_ => FakeHandler.Bytes(Good));
+        var first = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash));
+        Assert.Null(first.Error);
+        Assert.Single(h.Requests);
+
+        File.WriteAllBytes(Final, Bad); // tamper between runs
+        var second = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash));
+        Assert.Null(second.Error);
+        Assert.Equal(Good, File.ReadAllBytes(Final));
+        Assert.Equal(2, h.Requests.Count);
+
+        // GitHub now publishes a different digest for the same name: cached bytes no longer match, and the
+        // fresh download does not match either => rejected and removed.
+        var third = await FlashApi.Download(http, _cache, Rel("sha256:" + BadHash));
+        Assert.Null(third.FilePath);
+        Assert.Contains(FlashApi.IntegrityText, third.Error);
+        AssertNoFilesLeft();
+    }
+
+    [Theory]
+    [InlineData("https://evil.example/aimonitor-cyd-v0.3.0.bin")]
+    [InlineData("http://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/v0.3.0/aimonitor-cyd-v0.3.0.bin")]
+    [InlineData("https://github.com/other/AIMonitor-ESP32/releases/download/v0.3.0/aimonitor-cyd-v0.3.0.bin")]
+    [InlineData("https://github.com/epinephrinerx/AIMonitor-ESP32/releases/latest/aimonitor-cyd-v0.3.0.bin")]
+    [InlineData("https://github.com.evil.example/epinephrinerx/AIMonitor-ESP32/releases/download/v0.3.0/aimonitor-cyd-v0.3.0.bin")]
+    public async Task Url_outside_k6_prefix_is_refused_without_a_request(string url) // SPEC K6
+    {
+        var (h, http) = Client(_ => FakeHandler.Bytes(Good));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash, url: url));
+        Assert.Null(path);
+        Assert.False(string.IsNullOrWhiteSpace(error));
+        Assert.Empty(h.Requests);
+        AssertNoFilesLeft();
+    }
+}
