@@ -359,3 +359,12 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   4. `refreshIntervalSeconds` ที่เป็นตัวเลข JSON ใด ๆ (รวมทศนิยมและเกิน int) → ตัดทศนิยมทิ้งแล้ว clamp 30..86400 · ไม่ใช่ตัวเลข → 180
   5. หัวไฟล์ `// Ported from AIMonitor 2.0 <path>` ต้องเป็น path จริงของ 2.0 (`src/AIMonitor.*`, `tests/AIMonitor.TestSupport/*`)
   6. ปรับ K5 ข้อ 1: รอ `SuspendAsync` ได้ **15 s** (แทน 5 s) เพราะ probe ของ feed ใช้ได้ถึง 6 × 1.5 s ต่อพอร์ต
+
+## 11. คำตัดสินต่อ Reviewer2 P1 (2026-11-26)
+
+- **K23**
+  1. (blocker 1) = K22 ข้อ 1
+  2. (blocker 2) หลัง `Dispose()` คืนค่า ห้ามมี connection ใดเปิดอยู่หรือถูกเปิดภายหลัง: probe/`TryConnect` ต้องตรวจ `_disposed` และ suspend depth ภายใต้ lock
+     ก่อน assign `_connection` — ถ้า disposed หรือ suspended ให้ปิด candidate ทันทีและไม่เปลี่ยน state เป็น `Connected` · waiter ของ `SuspendAsync` จบเมื่อไม่มี
+     connection เหลือจริงเท่านั้น (หรือเมื่อ Dispose จบแล้ว) · การรอ loop ใน Dispose เกินเวลาได้ แต่ connection ที่เกิดทีหลังต้องถูกปิดโดย step นั้นเอง
+  3. (should-fix 3) `JsonSettingsStore` ไม่มี logger — ผู้เรียก (P3, T8 log) เป็นผู้ log เมื่อ `Save` คืน false · P1 ไม่ต้องแก้
