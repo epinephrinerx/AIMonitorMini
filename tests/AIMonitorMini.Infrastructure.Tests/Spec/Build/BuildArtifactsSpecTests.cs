@@ -16,7 +16,7 @@ public sealed class BuildArtifactsSpecTests
     // AppId of AIMonitor 2.0 (D:\Dev\Apps\AIMonitor2.0\installer\AIMonitor2.iss line 41) - must never be reused. SPEC 5.3
     private const string Old20AppGuid = "2F8A6D51-9C74-4B3E-A1D6-58E07C4B9A12";
 
-    private static string Root()
+    internal static string Root()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "AIMonitorMini.sln")))
@@ -208,46 +208,19 @@ public sealed class BuildArtifactsSpecTests
         Assert.DoesNotContain('﻿', File.ReadAllText(Path.Combine(Root(), "build_installer.ps1"))); // ReadAllText strips only the first BOM
     }
 
-    [Theory]
-    [InlineData("powershell.exe")] // Windows PowerShell 5.1
-    [InlineData("pwsh.exe")] // PowerShell 7
-    public void Build_script_parses_without_errors(string host) // SPEC K35.1 (parse only, the script is not run)
+    [Fact]
+    public void Build_script_parses_in_windows_powershell_5_1() // SPEC K35.1 (parse only, the script is not run)
     {
-        var exe = FindOnPath(host);
-        if (exe is null)
-        {
-            return; // host not installed on this machine
-        }
-
-        var script = Path.Combine(Root(), "build_installer.ps1");
-        var psi = new System.Diagnostics.ProcessStartInfo(exe)
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-        };
-        foreach (var a in new[]
-        {
-            "-NoProfile", "-NonInteractive", "-Command",
-            "$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($env:AIMM_SCRIPT,[ref]$t,[ref]$e);Write-Output ('ERRORS=' + $e.Count)",
-        })
-        {
-            psi.ArgumentList.Add(a);
-        }
-
-        psi.Environment["AIMM_SCRIPT"] = script;
-        using var p = System.Diagnostics.Process.Start(psi)!;
-        var stdout = p.StandardOutput.ReadToEnd();
-        Assert.True(p.WaitForExit(60_000));
-        Assert.Contains("ERRORS=0", stdout);
+        using var d = PsAst.Parse("powershell.exe", Path.Combine(Root(), "build_installer.ps1"));
+        Assert.Equal(0, d.RootElement.GetProperty("errors").GetInt32());
     }
 
-    private static string? FindOnPath(string exe) =>
-        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
-            .Where(d => d.Length > 0)
-            .Select(d => Path.Combine(d.Trim('"'), exe))
-            .FirstOrDefault(File.Exists);
+    [RequiresPwshFact] // reported as Skipped when pwsh 7 is absent
+    public void Build_script_parses_in_pwsh_7() // SPEC K35.1
+    {
+        using var d = PsAst.Parse("pwsh.exe", Path.Combine(Root(), "build_installer.ps1"));
+        Assert.Equal(0, d.RootElement.GetProperty("errors").GetInt32());
+    }
 
     [Fact]
     public void Build_script_reads_version_under_strict_mode_safely() // SPEC K35.2

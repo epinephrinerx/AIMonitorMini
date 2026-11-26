@@ -1,23 +1,42 @@
+using System.Diagnostics;
+using System.Management;
 using AIMonitorMini.Application.Flashing;
 using AIMonitorMini.Infrastructure.Flashing;
 
 namespace AIMonitorMini.Infrastructure.Tests.Spec.Flashing;
 
-/// <summary>SPEC F2, K14, K35.11. No process is ever started: only construction and the missing-file path.</summary>
-public sealed class EsptoolRunnerSpecTests
+/// <summary>
+/// SPEC F2, K14, K35.11. esptool is never run: a harmless batch file stands in for it (the runner only needs an
+/// existing executable path; ProcessStartInfo launches .bat through cmd.exe without a shell window).
+/// </summary>
+public sealed class EsptoolRunnerSpecTests : IDisposable
 {
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "aimm-runner-" + Guid.NewGuid().ToString("N"));
+
+    public EsptoolRunnerSpecTests() => Directory.CreateDirectory(_dir);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_dir, true); } catch (IOException) { }
+    }
+
+    private string Bat(string name, params string[] lines)
+    {
+        var path = Path.Combine(_dir, name);
+        File.WriteAllLines(path, ["@echo off", .. lines]);
+        return path;
+    }
+
+    private static int CountProcessesWithCommandLine(string marker)
+    {
+        using var s = new ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE Name = 'PING.EXE'");
+        return s.Get().Cast<ManagementObject>().Count(o => (o["CommandLine"] as string ?? "").Contains(marker, StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Default_timeout_is_180_seconds() // SPEC F2 / K35.11
     {
         Assert.Equal(TimeSpan.FromSeconds(180), EsptoolProcessRunner.ProcessTimeout);
-    }
-
-    [Fact]
-    public void Timeout_is_a_constructor_parameter() // SPEC K35.11
-    {
-        _ = new EsptoolProcessRunner(); // default
-        _ = new EsptoolProcessRunner(TimeSpan.FromMilliseconds(200));
-        _ = new EsptoolProcessRunner(timeout: TimeSpan.FromSeconds(1));
     }
 
     [Fact]
@@ -28,5 +47,79 @@ public sealed class EsptoolRunnerSpecTests
         Assert.True(r.ExecutableMissing);
         Assert.False(r.TimedOut);
         Assert.NotEqual(0, r.ExitCode);
+    }
+
+    [Fact]
+    public async Task Constructor_timeout_is_honoured_and_whole_process_tree_is_killed() // SPEC F2 "timeout รวม 180 s -> kill", K14 "kill ทั้ง process tree", K35.11
+    {
+        // child "ping -n 37" is a grandchild of the runner's process: only a tree kill removes it
+        var bat = Bat("esptool.bat", "echo started", "ping -n 37 127.0.0.1 >nul");
+        var runner = new EsptoolProcessRunner(TimeSpan.FromSeconds(1));
+        var sw = Stopwatch.StartNew();
+        var r = await runner.RunAsync(bat, "COM7", @"C:\fw\x.bin");
+        sw.Stop();
+
+        Assert.True(r.TimedOut);
+        Assert.False(r.ExecutableMissing);
+        Assert.False(r.StartFailed);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(15), $"returned after {sw.Elapsed}; the 1 s constructor timeout was ignored");
+        Assert.Contains("started", r.Log);
+
+        for (var i = 0; i < 20 && CountProcessesWithCommandLine("-n 37") > 0; i++)
+        {
+            await Task.Delay(250); // process exit is asynchronous after Kill
+        }
+
+        Assert.Equal(0, CountProcessesWithCommandLine("-n 37"));
+    }
+
+    [Fact]
+    public async Task Output_is_captured_line_by_line_which_requires_no_shell_execute() // SPEC F2: ProcessStartInfo, no shell
+    {
+        var bat = Bat("esptool.bat",
+            "echo Connecting....",
+            "echo Writing at 0x00010000... (42 %%)",
+            "echo oops 1>&2",
+            "echo Writing at 0x00020000... (100 %%)",
+            "exit /b 3");
+        var lines = new List<string>();
+        var pct = new List<int>();
+        var runner = new EsptoolProcessRunner(TimeSpan.FromSeconds(60));
+
+        var r = await runner.RunAsync(bat, "COM7", @"C:\fw\x.bin", pct.Add, lines.Add);
+
+        Assert.False(r.TimedOut);
+        Assert.Equal(3, r.ExitCode); // exit code returned
+        Assert.Contains("Connecting....", r.Log); // stdout
+        Assert.Contains("oops", r.Log); // stderr
+        Assert.Contains(lines, l => l.Contains("Connecting...."));
+        Assert.Contains(lines, l => l.Contains("oops"));
+        Assert.Equal([42, 100], pct.Order().ToList()); // F2: progress from "(NN %)" lines
+    }
+
+    [Fact]
+    public async Task Arguments_are_passed_in_spec_order() // SPEC F2
+    {
+        var bat = Bat("esptool.bat", "echo %1 %2 %3 %4 %5 %6 %7 %8 %9");
+        var runner = new EsptoolProcessRunner(TimeSpan.FromSeconds(60));
+        var r = await runner.RunAsync(bat, "COM7", @"C:\fw\x.bin");
+        Assert.Contains("--chip esp32 --port COM7 --baud 460800 write-flash 0x0 C:\\fw\\x.bin", r.Log);
+    }
+
+    [Fact]
+    public async Task Caller_cancel_kills_the_process_and_throws() // SPEC K24.8
+    {
+        var bat = Bat("esptool.bat", "echo started", "ping -n 41 127.0.0.1 >nul");
+        var runner = new EsptoolProcessRunner(TimeSpan.FromSeconds(60));
+        using var cts = new CancellationTokenSource();
+        var run = runner.RunAsync(bat, "COM7", @"C:\fw\x.bin", null, l => { if (l.Contains("started")) { cts.Cancel(); } }, cts.Token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+
+        for (var i = 0; i < 20 && CountProcessesWithCommandLine("-n 41") > 0; i++)
+        {
+            await Task.Delay(250);
+        }
+
+        Assert.Equal(0, CountProcessesWithCommandLine("-n 41"));
     }
 }
