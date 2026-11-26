@@ -12,7 +12,7 @@ using AIMonitorMini.Infrastructure.Display;
 using AIMonitorMini.Infrastructure.Login;
 using AIMonitorMini.Infrastructure.Providers.Agy;
 using AIMonitorMini.Infrastructure.Providers.Claude;
-using AIMonitorMini.Infrastructure.Providers.OpenAI;
+using AIMonitorMini.Infrastructure.Providers.OpenAi;
 using AIMonitorMini.Infrastructure.Settings;
 using AIMonitorMini.Infrastructure.Time;
 using AIMonitorMini.Infrastructure.Windows;
