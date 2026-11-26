@@ -349,4 +349,92 @@ public sealed class ReadingsBuilderTests
 
         Assert.Equal("run claude login", One(new ReadingsBuilder(), snapshot).Detail);
     }
+
+    // ---- K22.3 ----
+
+    [Fact]
+    public void Status_EmptyErrorString_IsStillError()
+    {
+        // SPEC K22.3: 2.0 rule exactly - "Error is not null" -> "Error", even for "".
+        Assert.Equal("Error", One(new ReadingsBuilder(), new ProviderSnapshot("p", error: "")).Status);
+    }
+
+    [Fact]
+    public void Detail_WhitespaceOnlyError_FallsThroughToDetectionHint()
+    {
+        // SPEC K22.3: K1 order skips null / empty / whitespace-only values.
+        var snapshot = new ProviderSnapshot("p", error: "  ", setupHint: "the setup",
+            detection: new DetectionInfo("p", DetectionState.Limited, hint: "the hint"));
+
+        Assert.Equal("the hint", One(new ReadingsBuilder(), snapshot).Detail);
+    }
+
+    [Fact]
+    public void Detail_WhitespaceOnlyError_AndWhitespaceHint_FallThroughToSetupHint()
+    {
+        var snapshot = new ProviderSnapshot("p", error: "  ", setupHint: "the setup",
+            detection: new DetectionInfo("p", DetectionState.Limited, hint: " 	 "));
+
+        Assert.Equal("the setup", One(new ReadingsBuilder(), snapshot).Detail);
+    }
+
+    [Fact]
+    public void Detail_WhitespaceOnlyError_NothingElse_FallsThroughToStatus()
+    {
+        // Detection null, Error "  " -> Status "Error" (K22.3) -> Detail "Error".
+        var reading = One(new ReadingsBuilder(), new ProviderSnapshot("p", error: "  "));
+
+        Assert.Equal("Error", reading.Status);
+        Assert.Equal("Error", reading.Detail);
+    }
+
+    // ---- K26.2 ----
+
+    [Fact]
+    public void ExpiredDetection_WithMeters_UsesCurrentWindows_AndRemembersThemAsLastGood()
+    {
+        // SPEC K26.2 / D3: configured = Detection.State in {Connected, Limited, Expired}; configured + >= 1 meter
+        // -> current windows, not stale, and remembered as last-good.
+        var builder = new ReadingsBuilder();
+        var expired = new ProviderSnapshot("p", meters: [M("session", "s", "Session", "", 33.0)],
+            detection: new DetectionInfo("p", DetectionState.Expired));
+
+        var first = One(builder, expired);
+
+        Assert.Equal("Expired", first.Status);
+        Assert.False(first.IsStale);
+        Assert.Equal(33.0, Assert.Single(first.Windows).Percent);
+
+        var later = One(builder, new ProviderSnapshot("p", detection: new DetectionInfo("p", DetectionState.NotConnected)));
+        Assert.True(later.IsStale);
+        Assert.Equal(33.0, Assert.Single(later.Windows).Percent);
+    }
+
+    [Fact]
+    public void LimitedAndConnectedDetection_WithMeters_AreAlsoConfigured()
+    {
+        foreach (var state in new[] { DetectionState.Limited, DetectionState.Connected })
+        {
+            var snapshot = new ProviderSnapshot("p", meters: [M("session", "s", "Session", "", 8.0)],
+                detection: new DetectionInfo("p", state));
+
+            var reading = One(new ReadingsBuilder(), snapshot);
+
+            Assert.False(reading.IsStale);
+            Assert.Equal(8.0, Assert.Single(reading.Windows).Percent);
+        }
+    }
+
+    [Fact]
+    public void NotConnectedDetection_WithMeters_IsNotConfigured_SoItsMetersAreNotUsed()
+    {
+        // SPEC D3: NotConnected is not "configured"; no last-good -> empty windows, not stale.
+        var snapshot = new ProviderSnapshot("p", meters: [M("session", "s", "Session", "", 8.0)],
+            detection: new DetectionInfo("p", DetectionState.NotConnected));
+
+        var reading = One(new ReadingsBuilder(), snapshot);
+
+        Assert.Empty(reading.Windows);
+        Assert.False(reading.IsStale);
+    }
 }

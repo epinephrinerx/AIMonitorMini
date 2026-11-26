@@ -172,6 +172,31 @@ public sealed class JsonSettingsStoreSpecTests : IDisposable
     }
 
     [Theory]
+    [InlineData("99999999999", 86400)] // beyond int: still a JSON number -> clamp
+    [InlineData("300.0", 300)] // decimal -> truncated
+    [InlineData("45.9", 45)] // truncated, not rounded
+    [InlineData("10.5", 30)] // truncated to 10, then clamped up
+    [InlineData("\"abc\"", 180)] // not a number -> default
+    [InlineData("true", 180)]
+    [InlineData("-99999999999", 30)]
+    public void RefreshInterval_AnyJsonNumber_IsTruncatedThenClamped_NonNumberIsDefault(string rawJson, int expected)
+    {
+        // SPEC K22.4.
+        Assert.Equal(expected, LoadFrom("{\"refreshIntervalSeconds\":" + rawJson + "}").RefreshIntervalSeconds);
+    }
+
+    [Fact]
+    public void DefaultFilePath_IsUnderAppData_AIMonitorMini_SettingsJson()
+    {
+        // SPEC K26.4 / D5: %APPDATA%\AIMonitorMini\settings.json.
+        var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "AIMonitorMini", "settings.json");
+
+        Assert.Equal(expected, JsonSettingsStore.DefaultFilePath);
+        Assert.EndsWith(@"\AIMonitorMini\settings.json", JsonSettingsStore.DefaultFilePath);
+    }
+
+    [Theory]
     [InlineData("COM5", "COM5")]
     [InlineData("com5", "COM5")] // stored upper-case
     [InlineData("Com12", "COM12")]
