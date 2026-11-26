@@ -1,4 +1,5 @@
-﻿namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/ICodexProcess.cs
+namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
 
 /// <summary>
 /// Minimal seam over a running Codex App Server child process. Production uses

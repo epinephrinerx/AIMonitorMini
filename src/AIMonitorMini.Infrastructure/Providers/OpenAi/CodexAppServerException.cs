@@ -1,4 +1,5 @@
-﻿namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/CodexAppServerException.cs
+namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
 
 /// <summary>
 /// A Codex App Server call failed in a way that must become a safe, actionable error snapshot rather

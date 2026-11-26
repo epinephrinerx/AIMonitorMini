@@ -13,6 +13,33 @@ public sealed class CodexQuotaMapperTests
 {
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement;
 
+    private static string ReadFixture(string name)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "OpenAi", name);
+        if (!File.Exists(path))
+            path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "Fixtures", "OpenAi", name));
+        return File.ReadAllText(path);
+    }
+
+    [Fact]
+    [Trait("Category", "Contract")]
+    public void Meters_GoldenCodexRateLimitsFixture_MapsEveryWindowInServerOrder()
+    {
+        var payload = Parse(ReadFixture("codex-rate-limits.json"));
+
+        var meters = CodexQuotaMapper.Meters(payload);
+
+        Assert.Equal(3, meters.Count);
+        Assert.Equal("codex_codex_primary", meters[0].Key);
+        Assert.Equal(42.5, meters[0].Percent);
+        Assert.Equal("codex_codex_secondary", meters[1].Key);
+        Assert.Equal("Weekly", meters[1].Title);
+        Assert.Equal(61.0, meters[1].Percent);
+        Assert.Equal("codex_model-gpt-5_primary", meters[2].Key);
+        Assert.Equal("GPT-5 · Session", meters[2].Title);
+        Assert.Equal(15.0, meters[2].Percent);
+    }
+
     [Fact]
     public void Meters_DeduplicatesLegacyAndCurrentShapes_AndPreservesServerOrderNotPercentOrder()
     {

@@ -20,6 +20,7 @@ public sealed class ClaudeLiveQuotaClient : IProviderQuotaClient
     private const string ResponseBodyErrorMessage = "Could not read the Claude usage response. Try again.";
     private const string GenericRateLimitMessage = "Anthropic is rate-limiting usage requests. Try again shortly.";
     private const int MaxDisplayableRetryAfterSeconds = 86400;
+    private static readonly TimeSpan MaxSupportedTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
     private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);
 
     public const string SetupHint = "Sign in to Claude Code on this machine (run `claude` in a terminal). This app reads that existing login read-only and never writes to it.";
@@ -41,10 +42,26 @@ public sealed class ClaudeLiveQuotaClient : IProviderQuotaClient
         _configDirectory = claudeConfigDirOverride;
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _credentials = credentialReader ?? new ClaudeCredentialFileReader();
-        _timeout = timeout ?? TimeSpan.FromSeconds(15);
+        _timeout = ValidateTimeout(timeout ?? TimeSpan.FromSeconds(15));
         _maxBodyBytes = maxResponseBodyBytes ?? 1_000_000;
-        if (_timeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(timeout));
         if (_maxBodyBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxResponseBodyBytes));
+    }
+
+    private static TimeSpan ValidateTimeout(TimeSpan timeout)
+    {
+        if (timeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(timeout), timeout, "Timeout must be a positive duration.");
+        }
+
+        if (timeout > MaxSupportedTimeout)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(timeout), timeout, "Timeout exceeds the maximum duration CancellationTokenSource supports.");
+        }
+
+        return timeout;
     }
 
     public async Task<ProviderSnapshot> GetSnapshotAsync(ProviderSnapshotRequest request, CancellationToken cancellationToken)
@@ -55,10 +72,17 @@ public sealed class ClaudeLiveQuotaClient : IProviderQuotaClient
         var result = await _credentials.ReadAsync(path, _clock, cancellationToken).ConfigureAwait(false);
         var detection = ClaudeDetection.Detect(result);
         if (result.Status is ClaudeCredentialStatus.Missing or ClaudeCredentialStatus.Invalid)
-            return new("claude", false, error: "No Claude Code login found. Sign in by running `claude` in a terminal, then refresh.", setupHint: SetupHint, detection: detection);
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return new("claude", configured: false, unauthorized: true, error: "No Claude Code login found. Sign in by running `claude` in a terminal, then refresh.", setupHint: SetupHint, detection: detection);
+        }
         if (result.Status == ClaudeCredentialStatus.Expired)
-            return new("claude", true, unauthorized: true, error: "The stored access token has expired. Start Claude Code to refresh your login, then refresh here.", setupHint: SetupHint, detection: detection);
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return new("claude", configured: true, unauthorized: true, error: "The stored access token has expired. Start Claude Code to refresh your login, then refresh here.", setupHint: SetupHint, detection: detection);
+        }
 
+        cancellationToken.ThrowIfCancellationRequested();
         return await FetchUsageAsync(result.Credentials!.AccessToken, detection, cancellationToken).ConfigureAwait(false);
     }
 

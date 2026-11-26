@@ -1,4 +1,5 @@
-﻿namespace AIMonitorMini.Infrastructure.Providers.Claude;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/Claude/ClaudeCredentialPathResolver.cs
+namespace AIMonitorMini.Infrastructure.Providers.Claude;
 
 /// <summary>
 /// Resolves the on-disk location of Claude Code's credentials file. Deterministic from its explicit

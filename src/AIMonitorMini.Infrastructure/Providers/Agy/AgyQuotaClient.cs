@@ -1,4 +1,5 @@
-﻿using AIMonitorMini.Application.Providers;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/Agy/AgyQuotaClient.cs
+using AIMonitorMini.Application.Providers;
 using AIMonitorMini.Application.Time;
 using AIMonitorMini.Domain;
 
@@ -15,6 +16,10 @@ public sealed class AgyQuotaClient : IProviderQuotaClient
     public const string SourceLabel = "AGY CLI";
     public const string SetupHint = "Install or sign in to AGY CLI, then refresh.";
     public const string ActionableError = "AGY CLI is not available or not signed in. Install and sign in to AGY, then refresh.";
+    public const string NotInstalledError = "AGY CLI was not found. Add agy.exe to PATH and restart AIMonitor.";
+    public const string TimeoutError = "AGY usage timed out or exceeded its output limit. Check AGY, then refresh.";
+    public const string InvalidResponseError = "AGY returned no usable quota data. Check AGY /usage or update AGY, then refresh.";
+    public const string RateLimitedError = "AGY usage checks are temporarily limited. Try again later.";
 
     private readonly IAgyUsageRunner _runner;
     private readonly IClock _clock;
@@ -62,10 +67,10 @@ public sealed class AgyQuotaClient : IProviderQuotaClient
 
             string safeError = ex.Kind switch
             {
-                AgyErrorKind.NotInstalled => "AGY CLI was not found. Add agy.exe to PATH and restart AIMonitor.",
-                AgyErrorKind.Timeout => "AGY usage timed out or exceeded its output limit. Check AGY, then refresh.",
-                AgyErrorKind.InvalidResponse => "AGY returned no usable quota data. Check AGY /usage or update AGY, then refresh.",
-                AgyErrorKind.RateLimited => "AGY usage checks are temporarily limited. Try again later.",
+                AgyErrorKind.NotInstalled => NotInstalledError,
+                AgyErrorKind.Timeout => TimeoutError,
+                AgyErrorKind.InvalidResponse => InvalidResponseError,
+                AgyErrorKind.RateLimited => RateLimitedError,
                 _ => ActionableError
             };
 

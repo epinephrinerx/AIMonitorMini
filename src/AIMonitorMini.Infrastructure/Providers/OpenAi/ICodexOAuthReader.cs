@@ -1,4 +1,5 @@
-﻿using AIMonitorMini.Application.Time;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/ICodexOAuthReader.cs
+using AIMonitorMini.Application.Time;
 
 namespace AIMonitorMini.Infrastructure.Providers.OpenAI;
 

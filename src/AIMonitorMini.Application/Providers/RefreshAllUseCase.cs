@@ -36,7 +36,7 @@ public sealed class RefreshAllUseCase
 
     private async Task<(string Id, ProviderSnapshot Snapshot)> RefreshOneAsync(ProviderRegistration registration, ProviderSnapshotRequest request, CancellationToken callerToken)
     {
-        using var timeout = new CancellationTokenSource(_perClientTimeout);
+        using var timeout = new CancellationTokenSource();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(callerToken, timeout.Token);
         Task<ProviderSnapshot> operation;
         try { operation = registration.Client.GetSnapshotAsync(request, linked.Token); }
@@ -47,6 +47,7 @@ public sealed class RefreshAllUseCase
         callerToken.ThrowIfCancellationRequested();
         if (completed != operation)
         {
+            timeout.Cancel();
             _ = operation.ContinueWith(t => _ = t.Exception, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             return (registration.Id, new ProviderSnapshot(registration.Id, configured: true, error: "Timed out", fetchedAt: _clock.UtcNow));

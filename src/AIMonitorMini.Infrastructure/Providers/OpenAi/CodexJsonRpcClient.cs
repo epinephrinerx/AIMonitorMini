@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/CodexJsonRpcClient.cs
+using System.Text.Json;
 using System.Threading.Channels;
 
 namespace AIMonitorMini.Infrastructure.Providers.OpenAi;

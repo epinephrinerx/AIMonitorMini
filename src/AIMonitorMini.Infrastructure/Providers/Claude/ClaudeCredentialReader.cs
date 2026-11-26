@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/Claude/ClaudeCredentialReader.cs
+using System.Text.Json;
 using AIMonitorMini.Application.Time;
 
 namespace AIMonitorMini.Infrastructure.Providers.Claude;

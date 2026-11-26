@@ -132,7 +132,7 @@ public sealed class ClaudeLiveQuotaClientTests : IDisposable
         var snapshot = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
 
         Assert.False(snapshot.Configured);
-        Assert.False(snapshot.Unauthorized);
+        Assert.True(snapshot.Unauthorized);
         Assert.NotNull(snapshot.Error);
         Assert.Empty(snapshot.Meters);
         Assert.Equal(DetectionState.NotConnected, snapshot.Detection!.State);
@@ -149,7 +149,7 @@ public sealed class ClaudeLiveQuotaClientTests : IDisposable
         var snapshot = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
 
         Assert.False(snapshot.Configured);
-        Assert.False(snapshot.Unauthorized);
+        Assert.True(snapshot.Unauthorized);
         Assert.Equal(DetectionState.NotConnected, snapshot.Detection!.State);
         Assert.Equal(0, handler.CallCount);
     }
@@ -164,7 +164,7 @@ public sealed class ClaudeLiveQuotaClientTests : IDisposable
         var snapshot = await client.GetSnapshotAsync(ProviderSnapshotRequest.Default, CancellationToken.None);
 
         Assert.False(snapshot.Configured);
-        Assert.False(snapshot.Unauthorized);
+        Assert.True(snapshot.Unauthorized);
         Assert.Equal(0, handler.CallCount);
     }
 
@@ -438,6 +438,7 @@ public sealed class ClaudeLiveQuotaClientTests : IDisposable
         TimeSpan.Zero,
         Timeout.InfiniteTimeSpan,
         TimeSpan.FromMilliseconds(-5),
+        TimeSpan.FromMilliseconds(uint.MaxValue),
     };
 
     [Fact]

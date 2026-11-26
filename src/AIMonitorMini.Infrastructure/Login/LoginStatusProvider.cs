@@ -92,15 +92,15 @@ public sealed class LoginStatusProvider : ILoginStatusProvider
     }
 
     private static string KnownAgyDetail(string error) =>
-        error is AgyQuotaClient.ActionableError or "Refresh failed" or "Timed out" ? error : AgyQuotaClient.ActionableError;
+        error is AgyQuotaClient.ActionableError or AgyQuotaClient.NotInstalledError or AgyQuotaClient.TimeoutError or AgyQuotaClient.InvalidResponseError or AgyQuotaClient.RateLimitedError or "Refresh failed" or "Timed out" ? error : AgyQuotaClient.ActionableError;
 
     private string? Locate(string exe, IEnumerable<string> extra)
     {
-        foreach (var directory in extra.Concat((_path() ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)).Where(Path.IsPathFullyQualified))
+        foreach (var directory in extra.Concat((_path() ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)).Select(d => d.Trim().Trim('"')).Where(Path.IsPathFullyQualified))
         {
             try
             {
-                var candidate = Path.Combine(directory.Trim().Trim('"'), exe);
+                var candidate = Path.Combine(directory, exe);
                 if (_fileExists(candidate)) return candidate;
             }
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { }

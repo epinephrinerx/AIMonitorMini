@@ -1,4 +1,5 @@
-﻿using AIMonitorMini.Domain;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/Claude/ClaudeDetection.cs
+using AIMonitorMini.Domain;
 
 namespace AIMonitorMini.Infrastructure.Providers.Claude;
 
