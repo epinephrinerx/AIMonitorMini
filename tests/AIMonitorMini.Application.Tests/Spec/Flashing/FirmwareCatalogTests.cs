@@ -201,4 +201,79 @@ public sealed class FirmwareCatalogTests : IDisposable
         File.WriteAllBytes(Path.Combine(fwDir, "aimonitor-cyd-v0.2.0.bin.part"), [1]);
         Assert.Null(FlashApi.Bundled(_dir));
     }
+
+    [Theory]
+    [InlineData("https://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/../../../evil/x.bin")]
+    [InlineData("https://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/%2e%2e/%2e%2e/%2e%2e/evil/x.bin")]
+    [InlineData("https://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/%2E%2E/evil/x.bin")]
+    [InlineData("https://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/v0.3.0/../../../../evil/x.bin")]
+    public async Task Dot_segment_urls_are_no_firmware_file(string url) // SPEC K35.4: prefix checked on normalized AbsoluteUri
+    {
+        var (_, http) = Client(_ => FakeHandler.Json(ReleaseJson("v0.3.0", "aimonitor-cyd-v0.3.0.bin", urlOverride: url)));
+        var (fw, error) = await FlashApi.Check(FlashApi.Catalog(http));
+        Assert.Null(fw);
+        Assert.Contains(FlashApi.NoFirmwareFileText, error);
+    }
+
+    [Fact]
+    public async Task Leading_zero_tag_requires_literal_asset_name() // SPEC K35.9
+    {
+        var (_, ok) = Client(_ => FakeHandler.Json(ReleaseJson("v0.02.0", "aimonitor-cyd-v0.02.0.bin")));
+        var (fw, error) = await FlashApi.Check(FlashApi.Catalog(ok));
+        Assert.Null(error);
+        Assert.Equal("aimonitor-cyd-v0.02.0.bin", fw!.AssetName);
+
+        // normalised name does not equal the literal tag
+        var (_, bad) = Client(_ => FakeHandler.Json(ReleaseJson("v0.02.0", "aimonitor-cyd-v0.2.0.bin")));
+        var (fw2, error2) = await FlashApi.Check(FlashApi.Catalog(bad));
+        Assert.Null(fw2);
+        Assert.Contains(FlashApi.NoFirmwareFileText, error2);
+
+        var (_, bad2) = Client(_ => FakeHandler.Json(ReleaseJson("v0.2.0", "aimonitor-cyd-v0.02.0.bin")));
+        var (fw3, error3) = await FlashApi.Check(FlashApi.Catalog(bad2));
+        Assert.Null(fw3);
+        Assert.Contains(FlashApi.NoFirmwareFileText, error3);
+    }
+
+    [Theory]
+    [InlineData(" v0.3.0")]
+    [InlineData("v0.3.0 ")]
+    [InlineData("v0.3.0\n")]
+    [InlineData("v0. 3.0")]
+    public async Task Tag_with_whitespace_is_no_firmware_file(string tag) // SPEC K35.9: even when the asset name equals the literal tag
+    {
+        var tagJson = System.Text.Json.JsonSerializer.Serialize(tag);
+        var nameJson = System.Text.Json.JsonSerializer.Serialize("aimonitor-cyd-" + tag + ".bin");
+        var json = "{\"tag_name\":" + tagJson + ",\"prerelease\":false,\"assets\":[{\"name\":" + nameJson + ",\"size\":1,\"digest\":null,\"browser_download_url\":\""
+            + FlashApi.DownloadPrefix + "v0.3.0/aimonitor-cyd-v0.3.0.bin\"}]}";
+        var (_, http) = Client(_ => FakeHandler.Json(json));
+        var (fw, error) = await FlashApi.Check(FlashApi.Catalog(http));
+        Assert.Null(fw);
+        Assert.Contains(FlashApi.NoFirmwareFileText, error);
+    }
+
+    [Theory]
+    [InlineData("5")]
+    [InlineData("null")]
+    [InlineData("true")]
+    [InlineData("{\"a\":1}")]
+    [InlineData("[\"v0.3.0\"]")]
+    public async Task Non_string_tag_name_is_no_firmware_file(string tagJson) // SPEC K35.9
+    {
+        var json = "{\"tag_name\":" + tagJson + ",\"prerelease\":false,\"assets\":[{\"name\":\"aimonitor-cyd-v0.3.0.bin\",\"size\":1,\"digest\":null,\"browser_download_url\":\""
+            + FlashApi.DownloadPrefix + "v0.3.0/aimonitor-cyd-v0.3.0.bin\"}]}";
+        var (_, http) = Client(_ => FakeHandler.Json(json));
+        var (fw, error) = await FlashApi.Check(FlashApi.Catalog(http));
+        Assert.Null(fw);
+        Assert.Contains(FlashApi.NoFirmwareFileText, error);
+    }
+
+    [Fact]
+    public async Task Missing_tag_name_is_no_firmware_file() // SPEC K35.9
+    {
+        var (_, http) = Client(_ => FakeHandler.Json("{\"prerelease\":false,\"assets\":[]}"));
+        var (fw, error) = await FlashApi.Check(FlashApi.Catalog(http));
+        Assert.Null(fw);
+        Assert.Contains(FlashApi.NoFirmwareFileText, error);
+    }
 }

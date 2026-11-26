@@ -101,6 +101,12 @@ public sealed class FirmwareDownloaderTests : IDisposable
     [InlineData("sha256:zzzzd0599f1f820c3d7f9a1e3215d8b4cceba50030d57261e31878d1f6c03667")] // non-hex
     [InlineData("c4acd0599f1f820c3d7f9a1e3215d8b4cceba50030d57261e31878d1f6c03667")] // no prefix
     [InlineData("")]
+    [InlineData("SHA256:c4acd0599f1f820c3d7f9a1e3215d8b4cceba50030d57261e31878d1f6c03667")] // K35.10 prefix is lowercase
+    [InlineData("Sha256:c4acd0599f1f820c3d7f9a1e3215d8b4cceba50030d57261e31878d1f6c03667")]
+    [InlineData(" sha256:c4acd0599f1f820c3d7f9a1e3215d8b4cceba50030d57261e31878d1f6c03667")] // K35.10 no trim
+    [InlineData("sha256:c4acd0599f1f820c3d7f9a1e3215d8b4cceba50030d57261e31878d1f6c03667 ")]
+    [InlineData("sha256:c4acd0599f1f820c3d7f9a1e3215d8b4cceba50030d57261e31878d1f6c03667\n")]
+    [InlineData("sha256:c4acd0599f1f820c3d7f9a1e3215d8b4cceba50030d57261e31878d1f6c036670")] // 65 hex
     public async Task Malformed_digest_is_rejected_and_nothing_kept(string digest) // SPEC F5 + K24.4: must be sha256:<64 hex>
     {
         var (_, http) = Client(_ => FakeHandler.Bytes(Good));
@@ -256,5 +262,73 @@ public sealed class FirmwareDownloaderTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(error));
         Assert.Empty(h.Requests);
         AssertNoFilesLeft();
+    }
+
+    [Theory]
+    [InlineData("https://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/../../../evil/x.bin")]
+    [InlineData("https://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/%2e%2e/%2e%2e/%2e%2e/evil/x.bin")]
+    [InlineData("https://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/v0.3.0/../../../../evil/x.bin")]
+    public async Task Dot_segment_urls_are_refused_without_a_request(string url) // SPEC K35.4
+    {
+        var (h, http) = Client(_ => FakeHandler.Bytes(Good));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash, url: url));
+        Assert.Null(path);
+        Assert.False(string.IsNullOrWhiteSpace(error));
+        Assert.Empty(h.Requests);
+        AssertNoFilesLeft();
+    }
+
+    [Fact]
+    public async Task Http_client_timeout_without_caller_cancel_is_a_failure_result() // SPEC K35.5
+    {
+        var (_, http) = Client(_ => throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout"));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash));
+        Assert.Null(path);
+        Assert.StartsWith(FlashApi.DownloadFailedPrefix, error);
+        AssertNoFilesLeft();
+    }
+
+    [Fact]
+    public async Task Caller_cancel_still_throws() // SPEC K35.5: only the caller's cancel may throw
+    {
+        using var cts = new CancellationTokenSource();
+        var (_, http) = Client(_ =>
+        {
+            cts.Cancel();
+            throw new TaskCanceledException("canceled", null, cts.Token);
+        });
+        var fw = Rel("sha256:" + GoodHash);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await new FirmwareDownloader(http, _cache).DownloadAsync(fw, "1.2.3", cts.Token));
+    }
+
+    [Fact]
+    public async Task Cache_directory_that_is_a_file_is_a_failure_result() // SPEC K35.5 IO of cache folder
+    {
+        var blocker = _cache + "-blocker";
+        File.WriteAllBytes(blocker, [1]);
+        try
+        {
+            var (_, http) = Client(_ => FakeHandler.Bytes(Good));
+            var (path, error) = await FlashApi.Download(http, blocker, Rel("sha256:" + GoodHash));
+            Assert.Null(path);
+            Assert.StartsWith(FlashApi.DownloadFailedPrefix, error);
+        }
+        finally
+        {
+            File.Delete(blocker);
+        }
+    }
+
+    [Fact]
+    public async Task Locked_cached_file_is_a_failure_result_not_an_exception() // SPEC K35.5 IO of cache file
+    {
+        Directory.CreateDirectory(_cache);
+        File.WriteAllBytes(Final, Good);
+        using var hold = new FileStream(Final, FileMode.Open, FileAccess.Read, FileShare.None);
+        var (_, http) = Client(_ => FakeHandler.Bytes(Good));
+        var (path, error) = await FlashApi.Download(http, _cache, Rel("sha256:" + GoodHash));
+        Assert.Null(path);
+        Assert.StartsWith(FlashApi.DownloadFailedPrefix, error);
     }
 }
