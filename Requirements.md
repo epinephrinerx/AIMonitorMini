@@ -17,7 +17,7 @@
 
 | | |
 |---|---|
-| สถานะ | ✅ ตกลงแล้ว (ผู้ใช้รับรองฉบับแก้ 2026-11-26: "รับรอง") |
+| สถานะ | 🔨 กำลังทำ (P1 รวมเข้า main แล้ว df857b2 · P2–P4 กำลังทำ) — เดิม ✅ ผู้ใช้รับรองฉบับแก้ 2026-11-26: "รับรอง" |
 | วันที่ | 2026-11-26 |
 | แตะส่วนไหน | solution ใหม่ใน `D:\Dev\Apps\AIMonitorMini` (.NET 10) · provider ของ Claude / Codex / AGY · ตัวส่ง serial ตาม protocol v1 · tray icon |
 | เกี่ยวกับ | ต้นทางโค้ด `D:\Dev\Apps\AIMonitor2.0` (R-022 ของ 2.0) · firmware/protocol: `github.com/epinephrinerx/AIMonitor-ESP32` (`docs/PROTOCOL.md` v1) |
@@ -91,7 +91,7 @@
 
 | | |
 |---|---|
-| สถานะ | ✅ ตกลงแล้ว (ผู้ใช้รับรองฉบับแก้ 2026-11-26: "รับรอง") |
+| สถานะ | 🔨 กำลังทำ (P4 กำลังทำ) — เดิม ✅ ผู้ใช้รับรองฉบับแก้ 2026-11-26: "รับรอง" |
 | วันที่ | 2026-11-26 |
 | แตะส่วนไหน | `installer/` · สคริปต์ build · โปรแกรม flash (หน้าต่างใหม่ในแอป Mini) · `third_party/` (esptool, firmware) · `THIRD-PARTY-NOTICES.md` |
 | เกี่ยวกับ | [[R-MINI-001]] installer · firmware จาก release ของ `github.com/epinephrinerx/AIMonitor-ESP32` (`aimonitor-cyd-v0.2.0.bin`) |
