@@ -306,6 +306,24 @@ public sealed class DisplayFeedSuspendTests
     }
 
     [Fact]
+    public async Task SuspendAsync_OnAFeedThatIsAlreadyOff_CompletesImmediately_WithoutAStep()
+    {
+        // SPEC K20: "already-Off feed -> completes immediately".
+        using var feed = CreateFeed(); // never configured -> Off
+        await feed.SuspendAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(DisplayFeedState.Off, feed.State);
+    }
+
+    [Fact]
+    public async Task SuspendAsync_OnADisposedFeed_CompletesImmediately_WithoutThrowing()
+    {
+        // SPEC K20: "disposed feed -> completes immediately".
+        var feed = CreateFeed();
+        feed.Dispose();
+        await feed.SuspendAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public async Task Cancelled_SuspendAsync_StillStopsTheFeed()
     {
         // SPEC K10: depth was increased before awaiting, so the feed is suspended even though the call threw.
