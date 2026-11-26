@@ -1,4 +1,5 @@
-﻿namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/CodexExecutableLocator.cs
+namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
 
 /// <summary>
 /// Finds the Codex CLI executable: first on <c>PATH</c> (<c>codex.exe</c>), then the newest

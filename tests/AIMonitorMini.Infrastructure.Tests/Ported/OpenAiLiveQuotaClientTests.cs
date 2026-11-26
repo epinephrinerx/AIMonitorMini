@@ -130,7 +130,8 @@ public sealed class OpenAiLiveQuotaClientTests : IDisposable
         var client = CreateClient(codexLauncher: launcher);
         var snapshot = await client.GetSnapshotAsync(new ProviderSnapshotRequest(), CancellationToken.None);
 
-        Assert.True(snapshot.Configured);
+        Assert.False(snapshot.Configured);
+        Assert.Null(snapshot.Error);
         Assert.Equal(DetectionState.Limited, snapshot.Detection?.State);
         Assert.Equal(0, launcher.CallCount);
     }

@@ -1,4 +1,5 @@
-﻿using System.Collections.ObjectModel;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/Claude/ClaudeQuotaParser.cs
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text.Json;
 using AIMonitorMini.Domain;

@@ -1,4 +1,5 @@
-﻿namespace AIMonitorMini.Infrastructure.Providers.Claude;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/Claude/ClaudeCredentialReadResult.cs
+namespace AIMonitorMini.Infrastructure.Providers.Claude;
 
 /// <summary>Outcome of trying to read the Claude Code credentials file.</summary>
 public enum ClaudeCredentialStatus

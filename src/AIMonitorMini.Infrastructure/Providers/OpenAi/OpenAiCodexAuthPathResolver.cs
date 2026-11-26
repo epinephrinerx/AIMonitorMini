@@ -1,4 +1,5 @@
-﻿namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/OpenAiCodexAuthPathResolver.cs
+namespace AIMonitorMini.Infrastructure.Providers.OpenAi;
 
 /// <summary>
 /// Resolves the on-disk location of Codex CLI's own login file (<c>auth.json</c>), read for

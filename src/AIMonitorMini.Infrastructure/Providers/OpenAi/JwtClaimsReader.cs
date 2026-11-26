@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/OpenAi/JwtClaimsReader.cs
+using System.Text.Json;
 
 namespace AIMonitorMini.Infrastructure.Providers.OpenAI;
 

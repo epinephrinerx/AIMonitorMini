@@ -64,6 +64,7 @@ public sealed class OpenAiLiveQuotaClient : IProviderQuotaClient
 
         if (read.Status is CodexOAuthStatus.Missing or CodexOAuthStatus.Invalid)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             return new ProviderSnapshot(
                 ProviderId,
                 configured: false,
@@ -74,6 +75,7 @@ public sealed class OpenAiLiveQuotaClient : IProviderQuotaClient
 
         if (read.Status == CodexOAuthStatus.Expired)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             return new ProviderSnapshot(
                 ProviderId,
                 configured: true,
@@ -90,26 +92,28 @@ public sealed class OpenAiLiveQuotaClient : IProviderQuotaClient
             sourceId: "codex",
             sourceLabel: "Codex ChatGPT login",
             account: credential.Account,
-            hint: SetupHint);
-
-        if (exe is null)
-        {
-            return new ProviderSnapshot(
-                ProviderId,
-                configured: false,
-                error: CodexNotFoundMessage,
-                detection: new DetectionInfo(ProviderId, DetectionState.NotConnected, hint: SetupHint),
-                setupHint: SetupHint);
-        }
+            hint: credential.IsUsageCapable ? SetupHint : credential.LimitedReason ?? SetupHint);
 
         if (!credential.IsUsageCapable)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            return new ProviderSnapshot(
+                ProviderId,
+                configured: false,
+                error: null,
+                setupHint: SetupHint,
+                detection: detection);
+        }
+
+        if (exe is null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             return new ProviderSnapshot(
                 ProviderId,
                 configured: true,
-                error: credential.LimitedReason,
-                setupHint: SetupHint,
-                detection: detection);
+                error: CodexNotFoundMessage,
+                detection: detection,
+                setupHint: SetupHint);
         }
 
         try
@@ -123,7 +127,7 @@ public sealed class OpenAiLiveQuotaClient : IProviderQuotaClient
                         credential.AccountId,
                         credential.ExpiresAtUtc,
                         usageCapable: credential.IsUsageCapable,
-                        limitedReason: credential.LimitedReason),
+                        limitedReason: credential.LimitedReason ?? string.Empty),
                     includeHistory: false,
                     cancellationToken)
                 .ConfigureAwait(false);

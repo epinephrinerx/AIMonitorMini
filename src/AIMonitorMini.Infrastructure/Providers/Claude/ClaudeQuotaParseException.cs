@@ -1,4 +1,5 @@
-﻿namespace AIMonitorMini.Infrastructure.Providers.Claude;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/Claude/ClaudeQuotaParseException.cs
+namespace AIMonitorMini.Infrastructure.Providers.Claude;
 
 /// <summary>
 /// Thrown when a Claude quota payload cannot be parsed into <see cref="Domain.Meter"/> instances.

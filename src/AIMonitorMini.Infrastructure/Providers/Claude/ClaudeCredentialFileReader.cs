@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿// Ported from AIMonitor 2.0 src/AIMonitor.Infrastructure/Providers/Claude/ClaudeCredentialFileReader.cs
+using System.Text;
 using AIMonitorMini.Application.Time;
 
 namespace AIMonitorMini.Infrastructure.Providers.Claude;
