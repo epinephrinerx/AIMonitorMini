@@ -3,6 +3,7 @@ namespace AIMonitorMini.Tray.Flash;
 public static class FlashWindowHost
 {
     private static FlashWindow? _current;
+    public static bool IsSuspended => _current?.IsFeedSuspended == true;
 
     public static void ShowOrActivate(FlashDependencies deps)
     {

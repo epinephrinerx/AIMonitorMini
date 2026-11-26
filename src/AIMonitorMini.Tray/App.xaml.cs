@@ -52,6 +52,7 @@ public partial class App : System.Windows.Application
     private LoginWindow? _loginWindow;
     private EventWaitHandle? _flashSignal;
     private IFlashWindowOpener? _flash;
+    private BusyPortPrompter? _busyPortPrompter;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -83,7 +84,18 @@ public partial class App : System.Windows.Application
             _settings = _store.Load().Normalize();
             var clock = SystemClock.Instance;
             _feed = new DisplayFeed(new SerialPortDisplayPort(), clock);
+            var legacy = new LegacyMonitorProcesses();
             _feed.Configure(true, _settings.DisplayPort); _feed.Start();
+            var freePortSearch = new FreePortSearch(new SerialPortDisplayPort());
+            _busyPortPrompter = new BusyPortPrompter(legacy, AskBusyPortsAsync, AskForceCloseAsync,
+                message => { if (_icon is not null) _icon.BalloonTipText = message; if (_icon is not null) { _icon.BalloonTipTitle = "AIMonitor Mini"; _icon.ShowBalloonTip(5000); } },
+                exclude => { var excluded = exclude.Concat(_feed?.ConnectedPort is { } connected ? [connected] : []).ToArray(); return freePortSearch.FindDisplay(excluded); },
+                port => { Save(_settings with { DisplayPort = port }); _feed?.Configure(true, port); },
+                () => _feed?.RetryNow(),
+                () => _feed?.State == DisplayFeedState.Connected,
+                () => _flash?.IsSuspended == true);
+            _feed.BusyPortsChanged += (_, args) => _ = Dispatcher.BeginInvoke(async () => await _busyPortPrompter.OnBusyPortsChangedAsync(args.Ports, _feed?.State == DisplayFeedState.Connected));
+            _feed.ConnectAttemptCompleted += (_, _) => _ = Dispatcher.BeginInvoke(async () => await _busyPortPrompter.OnBusyPortsChangedAsync(_feed.BusyPorts, _feed.State == DisplayFeedState.Connected));
             _http = new HttpClient();
             var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             var claude = new ClaudeLiveQuotaClient(_http, null, profile, clock);
@@ -104,7 +116,12 @@ public partial class App : System.Windows.Application
                 new FirmwareDownloader(_http, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIMonitorMini", "firmware")),
                 _store,
                 AppContext.BaseDirectory,
-                appVersion));
+                appVersion,
+                new PortAvailabilityScanner(new WmiBoardPortFinder(), new SerialPortDisplayPort(), () => _feed?.ActivePort),
+                legacy,
+                AskBusyPortsAsync,
+                AskForceCloseAsync,
+                ChoosePortAsync));
             CreateTray();
             _trayStarted = true;
             _timer = new System.Threading.Timer(_ => _ = Dispatcher.BeginInvoke(async () => await RefreshAsync()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -234,6 +251,34 @@ public partial class App : System.Windows.Application
         try { _flash?.ShowOrActivate(); }
         finally { _flashOpen = false; }
     }
+
+    private async Task<BusyPortChoice> AskBusyPortsAsync(IReadOnlyList<string> ports)
+    {
+        BusyPortChoice Show() => ShowChoiceDialog($"AIMonitor may be using the display port ({string.Join(", ", ports)}). What would you like to do?", "Close AIMonitor", "Find another port", "Do nothing");
+        return Dispatcher.CheckAccess() ? Show() : await Dispatcher.InvokeAsync(Show);
+    }
+    private Task<bool> AskForceCloseAsync() => Dispatcher.InvokeAsync(() => ShowForceCloseDialog()).Task;
+    private Task<PortChoice?> ChoosePortAsync() => Task.FromResult<PortChoice?>(null);
+    private static BusyPortChoice ShowChoiceDialog(string message, string first, string second, string third)
+    {
+        var window = new Window { Title = "AIMonitor Mini", Width = 430, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterScreen, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false };
+        var root = new System.Windows.Controls.StackPanel { Margin = new Thickness(16) }; root.Children.Add(new System.Windows.Controls.TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 16) });
+        var buttons = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
+        var result = BusyPortChoice.DoNothing;
+        void Add(string text, BusyPortChoice value) { var button = new System.Windows.Controls.Button { Content = text, Margin = new Thickness(4, 0, 0, 0), Padding = new Thickness(8, 4, 8, 4), MinWidth = 90 }; button.Click += (_, _) => { result = value; window.Close(); }; buttons.Children.Add(button); }
+        Add(first, BusyPortChoice.CloseMonitor); Add(second, BusyPortChoice.FindAnotherPort); Add(third, BusyPortChoice.DoNothing);
+        root.Children.Add(buttons); window.Content = root; window.ShowDialog(); return result;
+    }
+    private static bool ShowForceCloseDialog()
+    {
+        var window = new Window { Title = "AIMonitor Mini", Width = 430, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterScreen, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false };
+        var root = new System.Windows.Controls.StackPanel { Margin = new Thickness(16) };
+        root.Children.Add(new System.Windows.Controls.TextBlock { Text = "AIMonitor did not close. Force it to close?", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 16) });
+        var buttons = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = System.Windows.HorizontalAlignment.Right };
+        var force = false;
+        void Add(string text, bool value) { var button = new System.Windows.Controls.Button { Content = text, Margin = new Thickness(4, 0, 0, 0), Padding = new Thickness(8, 4, 8, 4), MinWidth = 90 }; button.Click += (_, _) => { force = value; window.Close(); }; buttons.Children.Add(button); }
+        Add("Force close", true); Add("Cancel", false); root.Children.Add(buttons); window.Content = root; window.ShowDialog(); return force;
+    }
     protected override void OnExit(ExitEventArgs e)
     {
         _stop.Cancel(); _timer?.Dispose(); _tooltipTimer?.Dispose(); _feed?.Dispose(); if (_icon is not null) { _icon.Visible = false; _icon.ContextMenuStrip?.Dispose(); _icon.Dispose(); }
@@ -241,4 +286,4 @@ public partial class App : System.Windows.Application
     }
 }
 
-public interface IFlashWindowOpener { void ShowOrActivate(); }
+public interface IFlashWindowOpener { bool IsSuspended { get; } void ShowOrActivate(); }
