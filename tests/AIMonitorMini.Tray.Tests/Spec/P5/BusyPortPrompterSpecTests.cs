@@ -529,4 +529,17 @@ public sealed class BusyPortPrompterSpecTests
 
         Assert.Equal(2, _asked.Count);
     }
+
+    [Fact]
+    public async Task DoNothing_mutes_even_when_the_event_ended_while_the_window_was_open() // K49.6 + K44.8 (Do nothing is exempt from the stale-event skip)
+    {
+        _choice = BusyPortChoice.DoNothing;
+        _duringAsk = Clear; // the busy set clears while ask is pending, then the user answers Do nothing
+
+        await Busy("COM3");
+        _duringAsk = null;
+        await Busy("COM3"); // a new busy set appears
+
+        Assert.Single(_asked);
+    }
 }
