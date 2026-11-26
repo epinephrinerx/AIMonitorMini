@@ -36,6 +36,14 @@ public sealed class FirstRunLoginPromptSpecTests
         => Assert.False(FirstRunLoginPrompt.ShouldOpen(Shown, All(s, s, s))); // SPEC K4: next launches do not auto-open
 
     [Fact]
+    public void FirstRun_EmptyStatusList_Opens()
+        => Assert.True(FirstRunLoginPrompt.ShouldOpen(Fresh, [])); // SPEC K31.6: no SignedIn -> true
+
+    [Fact]
+    public void PromptAlreadyShown_EmptyList_DoesNotOpen()
+        => Assert.False(FirstRunLoginPrompt.ShouldOpen(Shown, [])); // SPEC K4
+
+    [Fact]
     public void CheckingOnly_IsNotSignedIn_SoOpens()
         => Assert.True(FirstRunLoginPrompt.ShouldOpen(Fresh, All(LoginState.Checking, LoginState.Checking, LoginState.Checking))); // SPEC K4/T7: only SignedIn counts
 

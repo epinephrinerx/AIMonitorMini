@@ -115,6 +115,37 @@ public sealed class FileLogSpecTests : IDisposable
     }
 
     [Fact]
+    public void Size_IsCountedInUtf8Bytes_NotChars()
+    {
+        var path = Path.Combine(_dir, "mini.log");
+        const long cap = 300;
+        var log = new FileLog(path, cap);
+
+        for (var i = 0; i < 20; i++)
+        {
+            Log(log, new string('€', 20)); // 20 chars but 60 UTF-8 bytes each
+            Assert.True(new FileInfo(path).Length <= cap); // SPEC K31.5: bytes, not chars
+        }
+
+        Assert.True(File.Exists(path + ".1"));
+    }
+
+    [Fact]
+    public void SingleLineLargerThanCap_RotatesFirst_ThenWritesTruncatedToCap()
+    {
+        var path = Path.Combine(_dir, "mini.log");
+        const long cap = 200;
+        var log = new FileLog(path, cap);
+        Log(log, "before-big");
+
+        Log(log, new string('B', 5000));
+
+        Assert.Contains("before-big", Read(path + ".1")); // SPEC K31.5: rotate first
+        Assert.True(new FileInfo(path).Length <= cap);     // then the line is cut to the cap
+        Assert.Contains("BBBB", Read(path));
+    }
+
+    [Fact]
     public void Write_NeverThrows_WhenDirectoryCannotBeCreated()
     {
         var blocker = Path.Combine(_dir, "blocker");

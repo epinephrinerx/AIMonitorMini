@@ -195,6 +195,29 @@ public sealed class LoginWindowViewModelSpecTests
         await h.RefreshAsync();
         h.Provider.Statuses = [Status("claude", LoginState.SignedIn, "ok", ClaudeCmd)];
         await h.RefreshAsync();
-        Assert.Empty(h.Refreshed); // SPEC T6 ties the callback to the Log in flow; see open question Q4
+        Assert.Empty(h.Refreshed); // SPEC K31.4: Refresh without Log in -> no callback
+    }
+
+    [Fact]
+    public async Task Polling_UnclickedRowTurningSignedIn_DoesNotCallCallback_ClickedRowDoes()
+    {
+        var h = Harness(Status("claude", LoginState.NotSignedIn, "x", ClaudeCmd), Status("openai", LoginState.NotSignedIn, "y", CodexCmd));
+        await h.RefreshAsync();
+        h.Delay.OnDelay = n =>
+        {
+            if (n == 2)
+            {
+                // codex (never clicked) turns SignedIn first; claude (clicked) is still NotSignedIn
+                h.Provider.Statuses = [Status("claude", LoginState.NotSignedIn, "x", ClaudeCmd), Status("openai", LoginState.SignedIn, "ok", CodexCmd)];
+            }
+            else if (n == 4)
+            {
+                h.Provider.Statuses = [Status("claude", LoginState.SignedIn, "ok", ClaudeCmd), Status("openai", LoginState.SignedIn, "ok", CodexCmd)];
+            }
+        };
+
+        await h.LogInAsync("claude");
+
+        Assert.Equal(["claude"], h.Refreshed); // SPEC K31.4: only the row whose Log in was pressed; openai never
     }
 }

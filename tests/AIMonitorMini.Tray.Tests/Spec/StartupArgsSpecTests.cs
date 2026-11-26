@@ -19,5 +19,12 @@ public sealed class StartupArgsSpecTests
 
     [Fact] public void UnknownArgs_DoNotHideFlash() => Assert.True(StartupArgs.Parse(["--bogus", "--flash", "foo"]).OpenFlash);
 
-    [Fact] public void FlashLookalike_IsNotFlash() => Assert.False(StartupArgs.Parse(["--flashing", "flash", "--flash=1"]).OpenFlash); // exact token only
+    [Theory]
+    [InlineData("--FLASH")]
+    [InlineData("--Flash")]
+    public void Flash_IsCaseInsensitive(string arg) => Assert.True(StartupArgs.Parse([arg]).OpenFlash); // SPEC K31.7
+
+    [Fact] public void TrayUpperCase_DoesNotOpenFlash() => Assert.False(StartupArgs.Parse(["--TRAY"]).OpenFlash);
+
+    [Fact] public void FlashLookalike_IsNotFlash() => Assert.False(StartupArgs.Parse(["--flashing", "flash", "--flash=1", "--FLASHING"]).OpenFlash); // exact token only
 }
