@@ -521,3 +521,8 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   12. ปุ่ม Copy log ปิดระหว่าง flash · Clipboard/Process.Start ห่อ try/catch
   13. `.iss` uninstall: `taskkill /F /T /IM AIMonitorMini.exe` และ `taskkill /F /IM esptool.exe` ที่อยู่ใต้ `{app}` · ลบค่า Run `AIMonitorMini` ของ HKCU ตอน uninstall ใน `[Code]`
       (ไม่ใช่ `[Registry]` — installer ยังห้ามเขียน Run key)
+
+## 23. คำตัดสินต่อ Test Author P3 (2026-11-26)
+
+- **K36** Log in แล้ว `TryLaunch` คืน false → แถวนั้นแสดง **Detail** = `Could not open a terminal.` (K16 ชนะ K33.2 ในกรณีนี้ — K33.2 พูดถึง hint ของ ToolMissing) ·
+  ไม่ poll · StatusText คงตามสถานะ · ข้อความนี้อยู่จนกว่าจะ refresh รอบถัดไปหรือกด Log in ใหม่
