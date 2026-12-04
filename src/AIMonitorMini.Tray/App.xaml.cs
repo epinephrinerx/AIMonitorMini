@@ -1,5 +1,6 @@
 using System.IO;
 using System.Net.Http;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Forms;
 using AIMonitorMini.Application.Display;
@@ -50,6 +51,8 @@ public partial class App : System.Windows.Application
     private bool _trayStarted;
     private bool _flashOpen;
     private LoginWindow? _loginWindow;
+    private EspDisplayWindow? _espWindow;
+    private readonly Dictionary<string, TextWindow> _textWindows = new();
     private EventWaitHandle? _flashSignal;
     private IFlashWindowOpener? _flash;
     private BusyPortPrompter? _busyPortPrompter;
@@ -181,9 +184,14 @@ public partial class App : System.Windows.Application
         menu.Items.Add(ports);
         var interval = new ToolStripMenuItem("Refresh every"); foreach (var option in RefreshIntervalMenu.Build(_settings.RefreshIntervalSeconds)) { var item = new ToolStripMenuItem(option.Label) { Checked = option.IsChecked }; item.Click += (_, _) => { Save(_settings with { RefreshIntervalSeconds = option.Seconds }); _timer?.Change(TimeSpan.Zero, TimeSpan.FromSeconds(option.Seconds)); }; interval.DropDownItems.Add(item); }
         menu.Items.Add(interval);
-        menu.Items.Add("Refresh now", null, async (_, _) => await RefreshAsync()); menu.Items.Add("Login...", null, (_, _) => OpenLogin()); menu.Items.Add("Flash ESP32 board...", null, (_, _) => OpenFlash());
+        menu.Items.Add("Refresh now", null, async (_, _) => await RefreshAsync()); menu.Items.Add("Login...", null, (_, _) => OpenLogin()); menu.Items.Add("Flash ESP32 board...", null, (_, _) => OpenFlash()); menu.Items.Add("ESP32 display...", null, (_, _) => OpenEspDisplay());
         var startup = new WindowsStartupRegistrar(); var start = new ToolStripMenuItem("Start with Windows") { Checked = startup.GetRegistrationState() ?? _settings.StartWithWindows, CheckOnClick = true };
         start.Click += (_, _) => { try { if (start.Checked) startup.Register(Environment.ProcessPath!, "--tray"); else startup.Unregister(); Save(_settings with { StartWithWindows = start.Checked }); } catch (Exception ex) { _log?.Error("Could not update startup registration", ex); } }; menu.Items.Add(start);
+        var about = new ToolStripMenuItem("About");
+        about.DropDownItems.Add("Version...", null, (_, _) => OpenText("Version", () => AboutText.Version(AboutText.AppVersion(Assembly.GetEntryAssembly() ?? typeof(App).Assembly), FirmwareCatalog.GetBundledFirmware(AppContext.BaseDirectory)?.Version.Tag)));
+        about.DropDownItems.Add("License...", null, (_, _) => OpenText("License", () => AboutText.LoadDocument(AppContext.BaseDirectory, "LICENSE")));
+        about.DropDownItems.Add("Third-party notices...", null, (_, _) => OpenText("Third-party notices", () => AboutText.LoadDocument(AppContext.BaseDirectory, "THIRD-PARTY-NOTICES.md")));
+        menu.Items.Add(about);
         menu.Items.Add("Exit", null, (_, _) => Shutdown()); return menu;
     }
     private async Task RefreshAsync()
@@ -233,7 +241,7 @@ public partial class App : System.Windows.Application
     private void BuildAndPublish()
     {
         _readings = _builder.Build([("claude", "Claude", _snapshots.GetValueOrDefault("claude")), ("openai", "Codex", _snapshots.GetValueOrDefault("openai")), ("agy", "Antigravity", _snapshots.GetValueOrDefault("agy"))]);
-        _feed?.Publish(now => DisplayFrame.Build(_readings, now, TimeZoneInfo.Local.GetUtcOffset(now)));
+        _feed?.Publish(now => DisplayFrame.Build(_readings, now, TimeZoneInfo.Local.GetUtcOffset(now), _settings.EspDisplayView, _settings.EspDisplayStyle));
         UpdateTooltip();
     }
     private void SetPort(string port) { _busyPortPrompter?.ResetMute(); Save(_settings with { DisplayPort = port }); _feed?.Configure(true, port); UpdateTooltip(); }
@@ -243,6 +251,22 @@ public partial class App : System.Windows.Application
         if (_loginWindow is { IsVisible: true }) { _loginWindow.Activate(); return; }
         var vm = new LoginWindowViewModel(_loginProvider!, _loginLauncher!, SystemClock.Instance, new SystemDelay(), () => _snapshots, RefreshProviderAsync);
         _loginWindow = new LoginWindow(vm); _loginWindow.Closed += (_, _) => _loginWindow = null; _loginWindow.Show();
+    }
+    private void OpenEspDisplay()
+    {
+        if (_espWindow is { IsVisible: true }) { _espWindow.Activate(); return; }
+        var vm = new EspDisplayViewModel(_settings.EspDisplayView, _settings.EspDisplayStyle, (view, style) =>
+        {
+            Save(_settings with { EspDisplayView = view, EspDisplayStyle = style });
+            BuildAndPublish();
+        });
+        _espWindow = new EspDisplayWindow(vm); _espWindow.Closed += (_, _) => _espWindow = null; _espWindow.Show();
+    }
+    private void OpenText(string title, Func<string> load)
+    {
+        if (_textWindows.TryGetValue(title, out var existing) && existing.IsVisible) { existing.Activate(); return; }
+        var window = new TextWindow(title, load());
+        _textWindows[title] = window; window.Closed += (_, _) => _textWindows.Remove(title); window.Show();
     }
     private void OpenFlash()
     {
