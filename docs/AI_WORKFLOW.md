@@ -26,12 +26,14 @@
 - Coding Owner : `Claude Code` (Anthropic)
 - Coding Owner Model : `Claude Opus 5.5`
 - Coding Owner Effort : `Medium`
-- Writing Owner 1 : `AGY` (Google Antigravity CLI)
-- Writing Owner 1 Model : `gemini-4-hydrogen`
+- Writing Owner 1 : `Claude Code` subagent (Agent tool) — เดิม `AGY` gemini-4-hydrogen Low
+- Writing Owner 1 Model : `Claude Sonnet 5.5`
 - Writing Owner 1 Effort : `Low`
-- Writing Owner 2 : `Codex` (OpenAI)
-- Writing Owner 2 Model : `GPT-6-Luna`
-- Writing Owner 2 Effort : `Medium`
+- Writing Owner 2 : `Claude Code` subagent (Agent tool) — เดิม `Codex` GPT-6-Luna Medium
+- Writing Owner 2 Model : `Claude Sonnet 5.5`
+- Writing Owner 2 Effort : `Low`
+  - ⚠️ ผู้ใช้ตัดสิน 2026-12-04 (Codex ติดโควตา): "ให้ใช้ claude sonnet 5.5 low แทนในงาน WO ครับ" — เลือก WO ทั้งสองตัวและคง Test Author เป็น Sonnet 5.5
+    ยอมรับว่าขัดกฎสามข้อ: WO ผู้ให้บริการเดียวกับ Coding Owner · WO1 = WO2 · Test Author = WO (ความเสี่ยง: เทสต์กับโค้ดอาจเชื่อสมมติฐานเดียวกัน — Inspector B และ Reviewer ต่างโมเดลยังเป็นด่านกัน)
 - Writing Owner 3 : `N/A`
 - Writing Owner 3 Model : `N/A`
 - Writing Owner 3 Effort : `N/A`
