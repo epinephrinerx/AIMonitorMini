@@ -67,6 +67,7 @@ function Resolve-IsccPath {
 
     $candidates = @(
         (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"),
+        "D:\Dev\Apps\AIMonitor\artifacts\tools\inno\compiler\ISCC.exe",
         "D:\Dev\Apps\AIMonitor2.0\artifacts\tools\inno\compiler\ISCC.exe"
     )
 
