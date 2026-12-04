@@ -10,7 +10,7 @@
 - เจ้าของโครงการ: `Penguin Studio`
 - ผู้เขียนและผู้ดูแล: `Apichart Chantanis`
 - Production URL: `N/A`
-- Repository: `https://github.com/epinephrinerx/AIMonitor-ESP32` (โครงการย่อย · รูปแบบการจัด git ยังไม่ตัดสิน)
+- Repository: `https://github.com/epinephrinerx/AIMonitorMini` (แยกจาก firmware `AIMonitor-ESP32` · ผู้ใช้ตัดสิน 2026-12-04)
 - Package/runtime หลัก: `.NET 10 สำหรับ Windows Desktop`
 - Package manager: `NuGet ผ่าน dotnet CLI`
 - Working Folder: `D:\Dev\Apps\AIMonitorMini`
