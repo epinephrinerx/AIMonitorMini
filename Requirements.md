@@ -1,6 +1,6 @@
 # Requirements — AIMonitor Mini
 
-บันทึกสิ่งที่ตกลงกันไว้ · อัปเดตล่าสุด 2026-11-26
+บันทึกสิ่งที่ตกลงกันไว้ · อัปเดตล่าสุด 2026-12-04
 บริบทของโปรเจกต์อยู่ที่ `CLAUDE.md` / `AGENTS.md` และ `docs/AI_WORKFLOW.md` — ไฟล์นี้ไม่เล่าซ้ำ
 
 | สถานะ | หมายถึง |
@@ -248,3 +248,59 @@ installer ของ Mini ติดตั้ง "Flash ESP32 board" ไปพร�
 **ตรวจรับเมื่อ:**
 - [x] `build_installer.ps1` สร้างเฉพาะ `installer_out\AIMonitorMini Setup <ver>.exe` ไม่มี exe portable — รันจริง 2026-11-26: ได้ `AIMonitorMini Setup 0.1.0.exe` ไฟล์เดียว และ `AIMonitorMini 0.1.0.exe` เดิมถูกลบออก
 - [x] เอกสารไม่อ้างถึงรุ่น portable — grep `portable` ใน README/docs (ยกเว้นบันทึกการตัดสินใน SPEC) ไม่พบ
+
+## R-MINI-007 · เมนู tray "ESP32 display…" เลือกมุมมองและรูปแบบของจอ
+
+| | |
+|---|---|
+| สถานะ | ✅ ตกลงแล้ว — ผู้ใช้รับรอง 2026-12-04: "รับรอง" |
+| วันที่ | 2026-12-04 |
+| แตะส่วนไหน | `MiniSettings` (ค่าใหม่สองค่า) · ตัวสร้างเฟรม JSON ของจอ (เพิ่มฟิลด์ `style` / `view` แบบไม่บังคับ) · Tray: หน้าต่างใหม่ + เมนู |
+| เกี่ยวกับ | [[R-MINI-001]] (protocol v1) · AIMonitor R-029 (`D:\Dev\Apps\AIMonitor\Requirements.md`, `Docs/SPEC_R029.md`) · firmware R-003 / R-004 ใน `D:\Dev\ESP32\AIMonitor` |
+
+**คุณระบุ:**
+> ดึง requirements จาก AIMonitor และนำมาปรับในเมนูของโปรเจ็คต์นี้ครับ
+
+**ผมเข้าใจว่า:**
+ยก R-029 ของ AIMonitor มาที่ Mini: เพิ่มเมนู tray "ESP32 display…" เปิดหน้าต่างเล็กมีสองกลุ่ม
+- View: Keep the board's choice / By quota type (Session / Weekly / Other) / By service (one page per service)
+- Style: Keep the board's choice / Gauge / Bar
+
+ปุ่ม OK / Cancel / Apply · ค่าตั้งต้น "Keep the board's choice" คือไม่ส่งฟิลด์ (บอร์ดใช้ค่าที่จำไว้)
+ค่าอื่นส่งเป็น `"style":"gauge"|"bar"` และ `"view":"quota"|"service"` แบบไม่บังคับ ไปกับทุก snapshot ตามสัญญาเดียวกับ AIMonitor 2.1.0 (protocol ยังเป็น v1)
+ข้อความหมายเหตุใต้แต่ละกลุ่มบอกว่าต้องใช้ firmware ที่รองรับ · กด Apply / OK แล้วจอเปลี่ยนโดยไม่ต้องรอรอบ refresh
+
+**ไม่รวม:**
+- ไม่แก้ firmware และไม่เปลี่ยน firmware ที่แถมใน installer (v0.2.0 ยังไม่รองรับ Bar · ตัวที่รองรับมีใน repo ESP32 แต่ยังไม่ออกรุ่น · By service ยังไม่มี firmware)
+- ไม่ตั้งธีมสว่าง/มืดหรือการหมุนจอจาก PC (ยังใช้ปุ่มบนบอร์ด)
+- ไม่ส่งข้อมูลอื่นเพิ่ม (ไม่มี token / account / email)
+- ไม่ทำภาพจำลองหน้าจอบอร์ด
+
+**ตรวจรับเมื่อ:**
+- [ ] หน้าต่าง ESP32 display เลือกมุมมองและรูปแบบได้ ค่ายังอยู่หลังปิดเปิดแอป
+- [ ] กด Apply / OK แล้วจอบอร์ด (firmware ที่รองรับ) เปลี่ยนภายใน 2 วินาที
+- [ ] เฟรม JSON: "Keep the board's choice" ไม่มีฟิลด์ · ค่าอื่นมีฟิลด์ตรงตัวสะกด — มีเทสต์ทุกแบบ
+- [ ] บอร์ด firmware v0.2.0 ยังแสดงผลเหมือนเดิมเมื่อได้รับเฟรมที่มีฟิลด์ใหม่
+
+## R-MINI-008 · เมนู tray "About"
+
+| | |
+|---|---|
+| สถานะ | ✅ ตกลงแล้ว — ผู้ใช้รับรอง 2026-12-04: "รับรอง" |
+| วันที่ | 2026-12-04 |
+| แตะส่วนไหน | Tray (เมนู + หน้าต่างแสดงข้อความ) · `THIRD-PARTY-NOTICES.md` / license ที่แถมใน installer |
+| เกี่ยวกับ | AIMonitor เมนู About |
+
+**คุณระบุ:**
+> ดึง requirements จาก AIMonitor และนำมาปรับในเมนูของโปรเจ็คต์นี้ครับ
+
+**ผมเข้าใจว่า:**
+เพิ่มเมนูย่อย "About" ใน tray มี Version… (ชื่อและเลข version ของ Mini และ firmware ที่แถม), License… และ Third-party notices… เปิดเป็นหน้าต่างข้อความอ่านอย่างเดียว
+
+**ไม่รวม:**
+- ไม่มี Check for updates ของตัวแอป, Readme และ About the developer
+- ไม่ส่งข้อมูลใดออกเครือข่าย
+
+**ตรวจรับเมื่อ:**
+- [ ] Version แสดงเลขตรงกับ build และชื่อไฟล์ installer
+- [ ] License และ Third-party notices เปิดได้จากแอปที่ติดตั้งแล้ว และเนื้อหาตรงกับไฟล์ในโปรเจกต์
