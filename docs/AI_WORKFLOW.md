@@ -40,15 +40,15 @@
 - Test Author : `Claude Code` subagent (Agent tool) ผู้เขียนเทสต์ — หน้าที่และข้อห้ามอยู่ที่ §5.6
 - Test Author Model : `Claude Sonnet 5.5`
 - Test Author Effort : `Medium`
-- Inspector : `Codex` ผู้ตรวจ spec และตรวจเทสต์ — หน้าที่และข้อห้ามอยู่ที่ §5.7
-- Inspector Model : `GPT-6-Sol`
-- Inspector Effort : `High`
+- Inspector : `N/A` — เดิม `Codex` GPT-6-Sol High · ผู้ใช้ตัดสิน 2026-12-04: "inspector ตัดทิ้งได้ครับ" (ข้ามขั้น A/B ใน §5.8)
+- Inspector Model : `N/A`
+- Inspector Effort : `N/A`
 - Reviewer1 : `Claude Code`
 - Reviewer1 Model : `Claude Fable 5.1`
 - Reviewer1 Effort : `High`
-- Reviewer2 : `Codex`
-- Reviewer2 Model : `GPT-6.1-Sol`
-- Reviewer2 Effort : `High`
+- Reviewer2 : `N/A` — เดิม `Codex` GPT-6.1-Sol High · ผู้ใช้ตัดสิน 2026-12-04: "ใช้ reviewer ตัวเดียวได้ครับ" (เหลือ Reviewer1)
+- Reviewer2 Model : `N/A`
+- Reviewer2 Effort : `N/A`
 - Integrator : `Claude Code`
 - Integrator Model : `Claude Sonnet 5.5`
 - Integrator Effort : `High`
