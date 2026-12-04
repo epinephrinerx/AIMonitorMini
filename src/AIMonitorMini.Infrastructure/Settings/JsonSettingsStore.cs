@@ -60,6 +60,8 @@ public sealed class JsonSettingsStore : ISettingsStore
             var startWithWindows = ReadBool(root, "startWithWindows") ?? defaults.StartWithWindows;
             var lastFlashedFirmware = ReadNullableString(root, "lastFlashedFirmware", defaults.LastFlashedFirmware);
             var loginPromptShown = ReadBool(root, "loginPromptShown") ?? defaults.LoginPromptShown;
+            var espDisplayView = ReadString(root, "espDisplayView") ?? defaults.EspDisplayView;
+            var espDisplayStyle = ReadString(root, "espDisplayStyle") ?? defaults.EspDisplayStyle;
 
             return new MiniSettings
             {
@@ -68,6 +70,8 @@ public sealed class JsonSettingsStore : ISettingsStore
                 StartWithWindows = startWithWindows,
                 LastFlashedFirmware = lastFlashedFirmware,
                 LoginPromptShown = loginPromptShown,
+                EspDisplayView = espDisplayView,
+                EspDisplayStyle = espDisplayStyle,
             }.Normalize();
         }
         catch (Exception)
