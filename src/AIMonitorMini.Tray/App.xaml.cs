@@ -191,6 +191,7 @@ public partial class App : System.Windows.Application
         about.DropDownItems.Add("Version...", null, (_, _) => OpenText("Version", () => AboutText.Version(AboutText.AppVersion(Assembly.GetEntryAssembly() ?? typeof(App).Assembly), FirmwareCatalog.GetBundledFirmware(AppContext.BaseDirectory)?.Version.Tag)));
         about.DropDownItems.Add("License...", null, (_, _) => OpenText("License", () => AboutText.LoadDocument(AppContext.BaseDirectory, "LICENSE")));
         about.DropDownItems.Add("Third-party notices...", null, (_, _) => OpenText("Third-party notices", () => AboutText.LoadDocument(AppContext.BaseDirectory, "THIRD-PARTY-NOTICES.md")));
+        about.DropDownItems.Add("Privacy policy...", null, (_, _) => OpenText("Privacy policy", () => AboutText.LoadDocument(AppContext.BaseDirectory, "PRIVACY.md")));
         menu.Items.Add(about);
         menu.Items.Add("Exit", null, (_, _) => Shutdown()); return menu;
     }
