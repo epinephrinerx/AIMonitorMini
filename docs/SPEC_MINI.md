@@ -731,3 +731,48 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
   6. เลือก `"Do nothing"` → ไม่ถามอีกจนกว่า feed จะ Connected ได้หนึ่งครั้ง, ผู้ใช้เปลี่ยนพอร์ตจากเมนู, หรือเปิดแอปใหม่ (กันถามซ้ำเมื่อ probe ของ 2.0 กับ Mini ชนกันเป็นระยะ)
 - **K50** (ต่อ Reviewer2 P5 รอบสาม) ข้อยกเว้นของ K44.6: event ที่เกิดจาก `Dispose` (ชุด busy ว่างครั้งสุดท้าย) ส่งบน thread ที่เรียก `Dispose` ได้ เพราะ loop หยุดแล้ว —
   แต่ต้องส่งหลังจากที่ loop หยุดหรือหมดเวลารอแล้วเท่านั้น และต้องไม่ซ้อนกับ drain อื่น (ธง drain ถูกปล่อยครั้งเดียวโดยเจ้าของเท่านั้น)
+
+## 32. เฟส P6 — R-MINI-007, R-MINI-008 (Coding Owner, 2026-12-04)
+
+ที่มา: AIMonitor R-029 (`D:\Dev\Apps\AIMonitor\Docs\SPEC_R029.md` — อ่านอย่างเดียว) · สัญญาฟิลด์ของ firmware: `"style"` / `"view"` ไม่บังคับ, ตรงตัวสะกด, ไม่ส่ง = บอร์ดใช้ค่าที่จำไว้ · protocol ยังเป็น v1
+ผู้เขียน: **WO1** = Application (§32.1–32.2) · **WO2** = Tray (§32.3–32.5) · **TA** = เทสต์ตามสเปกนี้ทั้งหมด
+ทั่วไป: ไม่เพิ่ม dependency · ข้อความ UI เป็นภาษาอังกฤษตรงตามที่เขียนไว้ทุกตัวอักษร · ไม่ส่ง token/account/email ไปไหน · log ห้ามมีเนื้อหาไฟล์ license/notices หรือ path ของผู้ใช้
+
+### 32.1 R-MINI-007 — ค่าใน `MiniSettings` (WO1)
+- S1 เพิ่ม `public string EspDisplayView { get; init; } = "";` และ `public string EspDisplayStyle { get; init; } = "";`
+  · ค่าคงที่ `EspDisplayViewQuota = "quota"`, `EspDisplayViewService = "service"`, `EspDisplayStyleGauge = "gauge"`, `EspDisplayStyleBar = "bar"`
+  · `""` = Keep the board's choice (ยังไม่เลือก)
+- S2 `Normalize()` เก็บเฉพาะค่าที่ตรงตัวสะกดทุกตัวอักษร (ordinal, case-sensitive) ค่าอื่นทั้งหมด (null, ตัวพิมพ์ต่าง, ช่องว่าง, ค่าแปลก) → `""`
+- S3 ไฟล์ settings เดิมที่ไม่มีสองค่านี้ โหลดได้เป็น `""` ทั้งคู่ · ค่าที่บันทึกแล้วอยู่ครบหลังเปิดแอปใหม่
+
+### 32.2 R-MINI-007 — เฟรม (WO1, `DisplayFrame`)
+- S4 เพิ่ม overload `Build(IReadOnlyList<DisplayReading> readings, DateTimeOffset now, TimeSpan utcOffset, string? view, string? style)`
+- S5 หลัง `"tz"` และก่อน `"p"` เขียน `"style"` แล้วตามด้วย `"view"` **เฉพาะ**เมื่อค่าตรงกับค่าคงที่ใน S1 ทุกตัวอักษร · ค่าอื่น/`""`/null → **ไม่เขียนฟิลด์นั้นเลย** (ห้ามเขียน `null` หรือ `""`)
+- S6 overload 3 อาร์กิวเมนต์เดิมเรียก overload ใหม่ด้วย `""`, `""` → ได้เฟรม byte-identical กับก่อน P6
+- S7 การตัด window ให้บรรทัดไม่เกิน `MaxLineLength` ทำเหมือนเดิม โดยนับฟิลด์ใหม่รวมในความยาวด้วย
+
+### 32.3 R-MINI-007 — หน้าต่าง ESP32 display (WO2, `src/AIMonitorMini.Tray`)
+- S8 `internal sealed class EspDisplayViewModel` (Presentation) ทดสอบได้โดยไม่ต้องมี WPF:
+  ctor `(string view, string style, Action<string, string> save)` · property `SelectedView`, `SelectedStyle` (string, ค่าตาม S1) เริ่มจากค่าที่ส่งเข้ามาหลังผ่านกฎ S2
+  · `void Apply()` เรียก `save(SelectedView, SelectedStyle)` หนึ่งครั้ง · `IReadOnlyList<(string Value, string Label)> ViewOptions` / `StyleOptions` ตามลำดับใน S9
+- S9 ข้อความ (ตรงทุกตัวอักษร):
+  - หัวข้อหน้าต่าง `"ESP32 display"` · กลุ่ม `"View"`: `"Keep the board's choice"` (`""`), `"By quota type (Session / Weekly / Other)"` (`quota`), `"By service (one page per service)"` (`service`)
+    · หมายเหตุใต้กลุ่ม: `"By service needs ESP32 firmware with view support; older firmware keeps showing quota pages."`
+  - กลุ่ม `"Style"`: `"Keep the board's choice"` (`""`), `"Gauge"` (`gauge`), `"Bar"` (`bar`) · หมายเหตุ: `"Needs ESP32 firmware with bar support."`
+  - ปุ่ม `"OK"`, `"Cancel"`, `"Apply"` — OK = Apply แล้วปิด · Cancel ปิดโดยไม่บันทึก (ค่าที่ Apply ไปก่อนหน้ายังอยู่) · ปุ่มเป็น radio button หนึ่งกลุ่มต่อหัวข้อ
+- S10 `save` ใน App: บันทึก settings (เปลี่ยนเฉพาะสองค่านี้) แล้ว publish เฟรมใหม่ทันทีด้วยค่าใหม่ (ไม่รอรอบ refresh) · `BuildAndPublish` ใช้ค่าจาก settings ปัจจุบันทุกครั้ง
+- S11 เมนู tray `"ESP32 display..."` อยู่ถัดจาก `"Flash ESP32 board..."` · เปิดได้ทีละหน้าต่าง: ถ้าเปิดอยู่แล้วให้ `Activate()` ตัวเดิม · หน้าต่าง `SizeToContent = WidthAndHeight`, `ResizeMode = NoResize`, `MinWidth = 380`, ตำแหน่งกลางจอ, `Topmost = true`
+
+### 32.4 R-MINI-008 — เมนู About (WO2)
+- S12 เมนู tray `"About"` (submenu) อยู่ก่อน `"Exit"` มีสามรายการ: `"Version..."`, `"License..."`, `"Third-party notices..."`
+- S13 `internal static class AboutText` (Presentation):
+  - `string Version(string appVersion, string? bundledFirmware)` → สองบรรทัดคั่นด้วย `\n`: `"AIMonitor Mini <appVersion>"` และ `"Bundled firmware: <bundledFirmware>"` (null/ว่าง → `"Bundled firmware: none"`)
+  - `string AppVersion(System.Reflection.Assembly assembly)` → `AssemblyInformationalVersionAttribute` ตัดส่วนตั้งแต่ `+` ทิ้ง · ไม่มี attribute → `"unknown"`
+  - `string LoadDocument(string directory, string fileName)` → เนื้อหาไฟล์ (UTF-8) · ไม่พบ/อ่านไม่ได้ → `"<fileName> was not found."` · ไม่โยน exception · ไฟล์ใหญ่เกิน 1 MiB → อ่านแค่ 1 MiB แรก
+- S14 Version ใช้ `AppVersion(entry assembly)` และ firmware ที่แถมจาก `FirmwareCatalog` (รุ่นเดียวกับที่หน้า Flash แสดง) · License อ่าน `LICENSE` และ notices อ่าน `THIRD-PARTY-NOTICES.md` จาก `AppContext.BaseDirectory` (installer วางไว้ที่ `{app}` แล้ว — ตรวจว่าที่เดียวกับ exe)
+- S15 แสดงในหน้าต่างข้อความอ่านอย่างเดียว (TextBox ReadOnly, ฟอนต์ monospace, scroll ได้, ปุ่ม `"Close"`) ชื่อหน้าต่าง `"Version"` / `"License"` / `"Third-party notices"` · เปิดทีละหน้าต่างต่อชนิด
+
+### 32.5 ทั่วไป P6
+- ห้ามแก้ firmware, AIMonitor หรือ installer layout (นอกจากถ้า S14 พบว่าไฟล์ไม่อยู่ข้าง exe — ให้รายงานกลับ Coding Owner ก่อนแก้)
+- เทสต์ใช้ข้อมูลสังเคราะห์ · ห้ามเปิด COM port จริง · ห้ามแตะ process `AIUsageMonitor`
+- CPU: `dotnet build -m:12` · `dotnet test ... -- RunConfiguration.MaxCpuCount=12 xUnit.MaxParallelThreads=12` · ระหว่างทำใช้ `--filter`
