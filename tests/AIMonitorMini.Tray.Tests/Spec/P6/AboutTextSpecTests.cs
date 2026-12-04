@@ -1,3 +1,4 @@
+using System.IO;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Text;
@@ -82,7 +83,7 @@ public sealed class AboutTextSpecTests : IDisposable
         var text = AboutText.LoadDocument(_dir, "NOTICES.md");
 
         Assert.EndsWith("# Notices é", text);
-        Assert.DoesNotContain("﻿﻿", text);
+        Assert.True(text.Count(c => c == (char)0xFEFF) <= 1); // never a doubled BOM (ordinal count: culture-aware Contains ignores U+FEFF)
     }
 
     [Fact]
