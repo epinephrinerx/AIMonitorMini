@@ -6,13 +6,13 @@ AIMonitor Mini is a Windows tray app that shows your AI coding-assistant quota (
 ## What the app reads
 
 - **Claude:** the login file `%USERPROFILE%\.claude\.credentials.json`, opened read-only. The app uses the access token and its expiry, plus the plan fields `subscriptionType` and `rateLimitTier`. The plan fields stay in memory only.
-- **Codex:** the login file `%USERPROFILE%\.codex\auth.json`, opened read-only. The app uses the access token, its expiry and the ChatGPT account ID from it. It also decodes the `id_token` to get an account label (email or name). That label stays in memory; it is not sent, stored, logged or shown on the display.
+- **Codex:** the login file `%USERPROFILE%\.codex\auth.json`, opened read-only. The app uses the access token, its expiry and the ChatGPT account ID from it. It also decodes the `id_token` to get an account label (email, user name or account ID). That label stays in memory; it is not sent, stored, logged or shown on the display.
 - **Antigravity (AGY):** the app does not read any AGY file. It runs `agy.exe` (found on your `PATH`) with the arguments `-p /usage --output-format json` and reads the output.
 - The app looks for the `claude`, `codex` and `agy` programs in `PATH` and in a few standard install folders, to tell you whether they are installed.
 - When you click "Sign in", the app opens a console window that runs `claude auth login`, `codex login` or `agy`. That tool performs the login and writes its own login files.
 - AIMonitor Mini itself never writes to, edits or deletes the `.claude` or `.codex` folders, and it never refreshes your tokens.
 - The list of COM-port devices (through Windows WMI), to find your display board.
-- Whether an `AIUsageMonitor` process is running (for the busy-port prompt).
+- Whether an `AIUsageMonitor` process is running (its process ID and start time), for the busy-port prompt, which can close it if you choose.
 - "Copy log" in the Flash window puts the flash log on the clipboard, only when you click it.
 
 ## Where data is sent
@@ -59,13 +59,13 @@ AIMonitor Mini เป็นแอปถาดระบบบน Windows ที�
 ## What the app reads (สิ่งที่แอปอ่าน)
 
 - **Claude:** ไฟล์ล็อกอิน `%USERPROFILE%\.claude\.credentials.json` เปิดแบบอ่านอย่างเดียว ใช้ access token และเวลาหมดอายุ กับฟิลด์แผน `subscriptionType` และ `rateLimitTier` ฟิลด์แผนเหล่านี้อยู่ในหน่วยความจำเท่านั้น
-- **Codex:** ไฟล์ล็อกอิน `%USERPROFILE%\.codex\auth.json` เปิดแบบอ่านอย่างเดียว ใช้ access token เวลาหมดอายุ และ ChatGPT account ID ในไฟล์นั้น นอกจากนี้แอปถอดรหัส `id_token` เพื่อได้ป้ายชื่อบัญชี (อีเมลหรือชื่อ) ป้ายนี้อยู่ในหน่วยความจำเท่านั้น ไม่ถูกส่ง เก็บ บันทึกลง log หรือแสดงบนจอ
+- **Codex:** ไฟล์ล็อกอิน `%USERPROFILE%\.codex\auth.json` เปิดแบบอ่านอย่างเดียว ใช้ access token เวลาหมดอายุ และ ChatGPT account ID ในไฟล์นั้น นอกจากนี้แอปถอดรหัส `id_token` เพื่อได้ป้ายชื่อบัญชี (อีเมล ชื่อผู้ใช้ หรือ account ID) ป้ายนี้อยู่ในหน่วยความจำเท่านั้น ไม่ถูกส่ง เก็บ บันทึกลง log หรือแสดงบนจอ
 - **Antigravity (AGY):** แอปไม่อ่านไฟล์ใดของ AGY แต่เรียก `agy.exe` (ที่หาเจอใน `PATH`) ด้วยอาร์กิวเมนต์ `-p /usage --output-format json` แล้วอ่านผลลัพธ์
 - แอปค้นหาโปรแกรม `claude`, `codex` และ `agy` ใน `PATH` และโฟลเดอร์ติดตั้งมาตรฐานบางแห่ง เพื่อบอกว่าติดตั้งอยู่หรือไม่
 - เมื่อคุณคลิก "Sign in" แอปเปิดหน้าต่างคอนโซลที่รัน `claude auth login`, `codex login` หรือ `agy` เครื่องมือนั้นเป็นผู้ล็อกอินและเขียนไฟล์ล็อกอินของมันเอง
 - ตัว AIMonitor Mini เองไม่เขียน แก้ไข หรือลบอะไรในโฟลเดอร์ `.claude` และ `.codex` และไม่ต่ออายุ token ให้
 - รายการอุปกรณ์พอร์ต COM (ผ่าน Windows WMI) เพื่อหาบอร์ดจอของคุณ
-- ตรวจว่ามีโปรเซส `AIUsageMonitor` ทำงานอยู่หรือไม่ (สำหรับข้อความเตือนพอร์ตถูกใช้งาน)
+- ตรวจว่ามีโปรเซส `AIUsageMonitor` ทำงานอยู่หรือไม่ (หมายเลขโปรเซสและเวลาเริ่ม) สำหรับข้อความเตือนพอร์ตถูกใช้งาน ซึ่งปิดโปรเซสนั้นได้ถ้าคุณเลือก
 - ปุ่ม "Copy log" ในหน้าต่าง Flash คัดลอก log การแฟลชไปยังคลิปบอร์ด เฉพาะเมื่อคุณคลิก
 
 ## Where data is sent (ข้อมูลถูกส่งไปที่ไหน)
