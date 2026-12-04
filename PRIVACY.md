@@ -60,7 +60,7 @@ AIMonitor Mini เป็นแอปถาดระบบบน Windows ที�
 
 - **Claude:** ไฟล์ล็อกอิน `%USERPROFILE%\.claude\.credentials.json` เปิดแบบอ่านอย่างเดียว ใช้ access token และเวลาหมดอายุ กับฟิลด์แผน `subscriptionType` และ `rateLimitTier` ฟิลด์แผนเหล่านี้อยู่ในหน่วยความจำเท่านั้น
 - **Codex:** ไฟล์ล็อกอิน `%USERPROFILE%\.codex\auth.json` เปิดแบบอ่านอย่างเดียว ใช้ access token เวลาหมดอายุ และ ChatGPT account ID ในไฟล์นั้น นอกจากนี้แอปถอดรหัส `id_token` เพื่อได้ป้ายชื่อบัญชี (อีเมลหรือชื่อ) ป้ายนี้อยู่ในหน่วยความจำเท่านั้น ไม่ถูกส่ง เก็บ บันทึกลง log หรือแสดงบนจอ
-- **Antigravity (AGY):** แอปไม่อ่านไฟล์ใดของ AGY แต่เรียก `agy.exe` (ที่หาเจอใน `PATH`) ด้วยอาร์กิวเมนต์ `-p /usrage --output-format json` แล้วอ่านผลลัพธ์
+- **Antigravity (AGY):** แอปไม่อ่านไฟล์ใดของ AGY แต่เรียก `agy.exe` (ที่หาเจอใน `PATH`) ด้วยอาร์กิวเมนต์ `-p /usage --output-format json` แล้วอ่านผลลัพธ์
 - แอปค้นหาโปรแกรม `claude`, `codex` และ `agy` ใน `PATH` และโฟลเดอร์ติดตั้งมาตรฐานบางแห่ง เพื่อบอกว่าติดตั้งอยู่หรือไม่
 - เมื่อคุณคลิก "Sign in" แอปเปิดหน้าต่างคอนโซลที่รัน `claude auth login`, `codex login` หรือ `agy` เครื่องมือนั้นเป็นผู้ล็อกอินและเขียนไฟล์ล็อกอินของมันเอง
 - ตัว AIMonitor Mini เองไม่เขียน แก้ไข หรือลบอะไรในโฟลเดอร์ `.claude` และ `.codex` และไม่ต่ออายุ token ให้
