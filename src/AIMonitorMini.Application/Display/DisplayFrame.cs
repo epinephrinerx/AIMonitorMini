@@ -30,20 +30,27 @@ public static class DisplayFrame
     /// readings are far below <see cref="MaxLineLength"/>; if they ever are not, later windows of each service are
     /// left out until the line fits, so the display always gets a frame it can read.
     /// </summary>
-    public static string Build(IReadOnlyList<DisplayReading> readings, DateTimeOffset now, TimeSpan utcOffset)
+    public static string Build(IReadOnlyList<DisplayReading> readings, DateTimeOffset now, TimeSpan utcOffset) =>
+        Build(readings, now, utcOffset, "", "");
+
+    /// <summary>
+    /// As above, plus the optional "view" and "style" fields; each is written only for an exact known value
+    /// (the <see cref="Settings.MiniSettings"/> constants), otherwise left out so the board keeps its own choice.
+    /// </summary>
+    public static string Build(IReadOnlyList<DisplayReading> readings, DateTimeOffset now, TimeSpan utcOffset, string? view, string? style)
     {
         ArgumentNullException.ThrowIfNull(readings);
 
-        var line = Build(readings, now, utcOffset, MaxWindows);
+        var line = Build(readings, now, utcOffset, view, style, MaxWindows);
         for (var cap = MaxWindows - 1; line.Length > MaxLineLength && cap >= 0; cap--)
         {
-            line = Build(readings, now, utcOffset, cap);
+            line = Build(readings, now, utcOffset, view, style, cap);
         }
 
         return line;
     }
 
-    private static string Build(IReadOnlyList<DisplayReading> readings, DateTimeOffset now, TimeSpan utcOffset, int windowCap)
+    private static string Build(IReadOnlyList<DisplayReading> readings, DateTimeOffset now, TimeSpan utcOffset, string? view, string? style, int windowCap)
     {
         using var buffer = new MemoryStream();
         using (var json = new Utf8JsonWriter(buffer))
@@ -52,6 +59,16 @@ public static class DisplayFrame
             json.WriteNumber("v", ProtocolVersion);
             json.WriteNumber("now", now.ToUnixTimeSeconds());
             json.WriteNumber("tz", (int)Math.Round(utcOffset.TotalMinutes));
+            if (style is Settings.MiniSettings.EspDisplayStyleGauge or Settings.MiniSettings.EspDisplayStyleBar)
+            {
+                json.WriteString("style", style);
+            }
+
+            if (view is Settings.MiniSettings.EspDisplayViewQuota or Settings.MiniSettings.EspDisplayViewService)
+            {
+                json.WriteString("view", view);
+            }
+
             json.WriteStartArray("p");
             foreach (var reading in readings.Take(MaxProviders))
             {
