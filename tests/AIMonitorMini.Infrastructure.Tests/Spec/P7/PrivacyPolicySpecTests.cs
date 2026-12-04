@@ -78,12 +78,12 @@ public sealed class PrivacyPolicySpecTests
     }
 
     [Fact]
-    public void Second_line_of_each_section_is_the_last_updated_line() // PV1
+    public void First_non_blank_line_under_each_title_is_the_last_updated_line() // PV1 + K51
     {
         var (en, th) = Sections();
 
-        Assert.Equal(EnglishUpdated, en[1].TrimEnd());
-        Assert.Equal(ThaiUpdated, th[1].TrimEnd());
+        Assert.Equal(EnglishUpdated, en.Skip(1).First(l => l.Trim().Length > 0).TrimEnd());
+        Assert.Equal(ThaiUpdated, th.Skip(1).First(l => l.Trim().Length > 0).TrimEnd());
     }
 
     [Fact]
