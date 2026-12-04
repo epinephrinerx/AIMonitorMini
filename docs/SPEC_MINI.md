@@ -776,3 +776,29 @@ AppId ใหม่ `{{8E4B2C71-5A3D-4F6E-9B12-7C0D3A9E5F41}` · AppName `AIMonit
 - ห้ามแก้ firmware, AIMonitor หรือ installer layout (นอกจากถ้า S14 พบว่าไฟล์ไม่อยู่ข้าง exe — ให้รายงานกลับ Coding Owner ก่อนแก้)
 - เทสต์ใช้ข้อมูลสังเคราะห์ · ห้ามเปิด COM port จริง · ห้ามแตะ process `AIUsageMonitor`
 - CPU: `dotnet build -m:12` · `dotnet test ... -- RunConfiguration.MaxCpuCount=12 xUnit.MaxParallelThreads=12` · ระหว่างทำใช้ `--filter`
+
+## 33. เฟส P7 — R-MINI-009 Privacy Policy (Coding Owner, 2026-12-04)
+
+ผู้เขียน: **WO1** = ทั้งหมด §33.1–33.3 (งานเล็ก ใช้ writing owner ตัวเดียว) · **TA** = เทสต์ §33.4 · Reviewer1 ตรวจเอกสารเทียบโค้ดรายข้อ
+
+### 33.1 เนื้อหา `PRIVACY.md` (WO1, root ของ repo)
+- PV1 ไฟล์ UTF-8 (ไม่มี BOM) สองส่วน: `# AIMonitor Mini Privacy Policy` (อังกฤษ) แล้ว `# นโยบายความเป็นส่วนตัวของ AIMonitor Mini` (ไทย) เนื้อหาเท่ากันทุกหัวข้อ · บรรทัดที่สองของแต่ละส่วนคือ `Last updated: 2026-12-04` / `ปรับปรุงล่าสุด: 2026-12-04`
+- PV2 หัวข้อ (ทั้งสองภาษา ลำดับเดียวกัน): What the app reads · Where data is sent · What is sent to the ESP32 display · What is stored on this PC · What is not collected · Deleting your data · Contact
+- PV3 **ทุกข้อความต้องมีที่มาในโค้ด** — WO1 อ่านโค้ดจริงก่อนเขียน (providers ใน `src/AIMonitorMini.Infrastructure/Providers/**`, `DisplayFrame`, `FirmwareCatalog`/downloader, `JsonSettingsStore`, FileLog, installer) แล้วระบุ:
+  ไฟล์ที่อ่านของแต่ละ service (บอกเป็น path ทั่วไปเช่น `%USERPROFILE%\.claude\...`) · host ที่แอปติดต่อจริงทั้งหมด (ผู้ให้บริการแต่ละราย + GitHub) และส่งอะไรไป · โปรแกรมภายนอกที่แอปเรียก (เช่น codex CLI, esptool) ·
+  ตำแหน่ง settings และ log จริง · การเก็บ log (ขนาด/อายุ ถ้ามี) · ไม่เขียนลงโฟลเดอร์ credential
+- PV4 ห้ามเขียนข้อความที่โค้ดไม่ได้ทำ ถ้าพบว่าโค้ดทำสิ่งที่ขัดกับ R-MINI-001 (เช่น เขียนไฟล์ credential, ส่ง account ไปที่อื่น) **ห้ามแก้โค้ดและห้ามเขียนกลบ** ให้รายงาน Coding Owner
+- PV5 Contact: `https://github.com/epinephrinerx/AIMonitorMini/issues` · ไม่มี email / ชื่อบุคคล
+- PV6 ส่งรายงานกลับเป็นตาราง "ข้อความในเอกสาร → ไฟล์:บรรทัดในโค้ดที่ยืนยัน" ให้ Reviewer ใช้ตรวจ
+
+### 33.2 การแจกจ่าย (WO1)
+- PV7 `installer/AIMonitorMini.iss` เพิ่ม `Source: "..\PRIVACY.md"; DestDir: "{app}"; Flags: ignoreversion` ต่อจากบรรทัด THIRD-PARTY-NOTICES
+- PV8 `docs/RELEASE_0.2.0.md` ไม่แก้ (ออกไปแล้ว) · เพิ่มบรรทัดใน release note ของรุ่นถัดไปเมื่อออกรุ่น (Coding Owner ทำตอน release)
+
+### 33.3 เมนู (WO1)
+- PV9 เมนู About เพิ่ม `"Privacy policy..."` ต่อจาก `"Third-party notices..."` · เปิด `TextWindow` ชื่อ `"Privacy policy"` ด้วย `AboutText.LoadDocument(AppContext.BaseDirectory, "PRIVACY.md")` (กฎเดียวกับ S13–S15 · หน้าต่างเดียวต่อชนิด)
+
+### 33.4 เทสต์ (TA)
+- PV10 `PRIVACY.md` มีอยู่, UTF-8 ไม่มี BOM, มีทั้งสองหัวเรื่องใน PV1 และหัวข้อครบตาม PV2 ทั้งสองภาษา (ฉบับไทยใช้หัวข้อภาษาไทยที่ WO1 เลือก — ทดสอบแค่จำนวนหัวข้อระดับ `##` เท่ากันทั้งสองส่วน และส่วนอังกฤษมีหัวข้อตรงตาม PV2)
+- PV11 ไม่มี pattern ของ email และไม่มี path ที่มีชื่อผู้ใช้จริง (`C:\Users\<name>`) · มี URL ของ Issues ตาม PV5
+- PV12 `.iss` ติดตั้ง `PRIVACY.md` ไปที่ `{app}`
