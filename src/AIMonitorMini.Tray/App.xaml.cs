@@ -56,6 +56,9 @@ public partial class App : System.Windows.Application
     private EventWaitHandle? _flashSignal;
     private IFlashWindowOpener? _flash;
     private BusyPortPrompter? _busyPortPrompter;
+    private DisplayPortScanner? _portScanner;
+    private string? _foundDisplayPort;
+    private bool _scanningPorts;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -86,14 +89,16 @@ public partial class App : System.Windows.Application
             _flashSignal = new EventWaitHandle(false, EventResetMode.AutoReset, FlashEventName);
             _settings = _store.Load().Normalize();
             var clock = SystemClock.Instance;
-            _feed = new DisplayFeed(new SerialPortDisplayPort(), clock);
+            _feed = new DisplayFeed(new DisplayConnectionPort(), clock);
             var legacy = new LegacyMonitorProcesses();
-            _feed.Configure(true, _settings.DisplayPort); _feed.Start();
+            // R-MINI-010: the feed stays off until the startup port scan has had the ports to itself.
+            _feed.Configure(false, _settings.FeedPort()); _feed.Start();
+            _portScanner = new DisplayPortScanner(new SerialPortDisplayPort());
             var freePortSearch = new FreePortSearch(new SerialPortDisplayPort());
             _busyPortPrompter = new BusyPortPrompter(legacy, AskBusyPortsAsync, AskForceCloseAsync,
                 message => { if (_icon is not null) _icon.BalloonTipText = message; if (_icon is not null) { _icon.BalloonTipTitle = "AIMonitor Mini"; _icon.ShowBalloonTip(5000); } },
                 exclude => { var excluded = exclude.Concat(_feed?.ConnectedPort is { } connected ? [connected] : []).ToArray(); return freePortSearch.FindDisplay(excluded); },
-                port => { Save(_settings with { DisplayPort = port }); _feed?.Configure(true, port); },
+                port => { Save(_settings with { DisplayPort = port, DisplayConnection = MiniSettings.DisplayConnectionCom }); _feed?.Configure(true, _settings.FeedPort()); },
                 () => _feed?.RetryNow(),
                 () => _feed?.State == DisplayFeedState.Connected,
                 () => _flash?.IsSuspended == true);
@@ -127,6 +132,7 @@ public partial class App : System.Windows.Application
                 ChoosePortAsync));
             CreateTray();
             _trayStarted = true;
+            _ = StartupPortScanAsync();
             _timer = new System.Threading.Timer(_ => _ = Dispatcher.BeginInvoke(async () => await RefreshAsync()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             _tooltipTimer = new System.Threading.Timer(_ => _ = Dispatcher.BeginInvoke(UpdateTooltip), null, TimeSpan.Zero, TimeSpan.FromSeconds(2));
             _ = Task.Run(() => { while (!_stop.IsCancellationRequested) { if (_flashSignal!.WaitOne(500)) _ = Dispatcher.BeginInvoke(OpenFlash); } });
@@ -142,7 +148,7 @@ public partial class App : System.Windows.Application
 
     private void CreateTray()
     {
-        _icon = new NotifyIcon { Icon = Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? Drawing.SystemIcons.Application, Visible = true, Text = TooltipText.Build(_feed?.State ?? DisplayFeedState.Off, _feed?.ConnectedPort, _feed?.IsSuspended ?? false) };
+        _icon = new NotifyIcon { Icon = Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? Drawing.SystemIcons.Application, Visible = true, Text = TooltipText.Build(_feed?.State ?? DisplayFeedState.Off, ShownPort(), _feed?.IsSuspended ?? false) };
         var menu = BuildMenu();
         menu.Opening += (_, _) => RebuildMenu(menu);
         _icon.ContextMenuStrip = menu;
@@ -164,7 +170,7 @@ public partial class App : System.Windows.Application
     private void UpdateTooltip()
     {
         if (_icon is null) return;
-        var text = TooltipText.Build(_feed?.State ?? DisplayFeedState.Off, _feed?.ConnectedPort, _feed?.IsSuspended ?? false);
+        var text = TooltipText.Build(_feed?.State ?? DisplayFeedState.Off, ShownPort(), _feed?.IsSuspended ?? false);
         if (_icon.Text != text) _icon.Text = text;
     }
     private ContextMenuStrip BuildMenu()
@@ -173,14 +179,21 @@ public partial class App : System.Windows.Application
         foreach (var reading in _readings)
         {
             var heading = new ToolStripMenuItem(reading.ProviderName) { Enabled = false }; menu.Items.Add(heading);
-            var lines = TrayMenuModel.Build([reading], _feed?.State ?? DisplayFeedState.Off, _feed?.ConnectedPort, _feed?.IsSuspended ?? false, SystemClock.Instance.UtcNow).Skip(1);
+            var lines = TrayMenuModel.Build([reading], _feed?.State ?? DisplayFeedState.Off, ShownPort(), _feed?.IsSuspended ?? false, SystemClock.Instance.UtcNow).Skip(1);
             foreach (var line in lines.Take(Math.Max(1, reading.Windows.Count))) menu.Items.Add(new ToolStripMenuItem(line) { Enabled = false });
         }
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(new ToolStripMenuItem(TrayMenuModel.Build([], _feed?.State ?? DisplayFeedState.Off, _feed?.ConnectedPort, _feed?.IsSuspended ?? false, SystemClock.Instance.UtcNow).Single()) { Enabled = false });
+        menu.Items.Add(new ToolStripMenuItem(TrayMenuModel.Build([], _feed?.State ?? DisplayFeedState.Off, ShownPort(), _feed?.IsSuspended ?? false, SystemClock.Instance.UtcNow).Single()) { Enabled = false });
         var ports = new ToolStripMenuItem("Display port");
-        var auto = new ToolStripMenuItem("Auto") { Checked = _settings.DisplayPort == "auto" }; auto.Click += (_, _) => SetPort("auto"); ports.DropDownItems.Add(auto);
-        try { foreach (var port in System.IO.Ports.SerialPort.GetPortNames().OrderBy(x => x)) { var item = new ToolStripMenuItem(port) { Checked = _settings.DisplayPort == port }; item.Click += (_, _) => SetPort(port); ports.DropDownItems.Add(item); } } catch { }
+        var com = !_settings.UsesBridge();
+        var auto = new ToolStripMenuItem("Auto") { Checked = com && _settings.DisplayPort == "auto" }; auto.Click += (_, _) => SetPort("auto"); ports.DropDownItems.Add(auto);
+        var displayPort = _feed?.ConnectedPort ?? _foundDisplayPort;
+        try { foreach (var port in System.IO.Ports.SerialPort.GetPortNames().OrderBy(x => x)) { var item = new ToolStripMenuItem(DisplayPortScanner.PortLabel(port, displayPort)) { Checked = com && _settings.DisplayPort == port }; item.Click += (_, _) => SetPort(port); ports.DropDownItems.Add(item); } } catch { }
+        ports.DropDownItems.Add(new ToolStripSeparator());
+        var rescan = new ToolStripMenuItem(_scanningPorts ? "Scanning ports..." : "Refresh port list") { Enabled = !_scanningPorts }; rescan.Click += async (_, _) => await RefreshPortListAsync(); ports.DropDownItems.Add(rescan);
+        ports.DropDownItems.Add(new ToolStripSeparator());
+        var bridge = new ToolStripMenuItem("CenterMonitor Bridge (TCP)") { Checked = !com }; bridge.Click += (_, _) => SetBridge(_settings.BridgePort); ports.DropDownItems.Add(bridge);
+        ports.DropDownItems.Add($"Bridge port ({_settings.BridgePort})...", null, (_, _) => OpenBridgePort());
         menu.Items.Add(ports);
         var interval = new ToolStripMenuItem("Refresh every"); foreach (var option in RefreshIntervalMenu.Build(_settings.RefreshIntervalSeconds)) { var item = new ToolStripMenuItem(option.Label) { Checked = option.IsChecked }; item.Click += (_, _) => { Save(_settings with { RefreshIntervalSeconds = option.Seconds }); _timer?.Change(TimeSpan.Zero, TimeSpan.FromSeconds(option.Seconds)); }; interval.DropDownItems.Add(item); }
         menu.Items.Add(interval);
@@ -245,7 +258,61 @@ public partial class App : System.Windows.Application
         _feed?.Publish(now => DisplayFrame.Build(_readings, now, TimeZoneInfo.Local.GetUtcOffset(now), _settings.EspDisplayView, _settings.EspDisplayStyle));
         UpdateTooltip();
     }
-    private void SetPort(string port) { _busyPortPrompter?.ResetMute(); Save(_settings with { DisplayPort = port }); _feed?.Configure(true, port); UpdateTooltip(); }
+    private async Task StartupPortScanAsync()
+    {
+        try
+        {
+            if (_settings.UsesBridge()) return; // R-MINI-011: the bridge needs no COM scan.
+            var result = await ScanPortsAsync();
+            if (DisplayPortScanner.PortToSwitchTo(_settings.DisplayPort, result?.DisplayPort) is { } port)
+            {
+                Save(_settings with { DisplayPort = port });
+                ShowBalloon($"Display found on {port}. Port set to {port}.");
+            }
+        }
+        catch (Exception ex) { _log?.Error("Startup port scan failed", ex); }
+        finally { _feed?.Configure(true, _settings.FeedPort()); UpdateTooltip(); }
+    }
+    private async Task RefreshPortListAsync()
+    {
+        try
+        {
+            if (_flash?.IsSuspended == true) { ShowBalloon("Ports cannot be scanned while flashing."); return; }
+            var result = await ScanPortsAsync();
+            if (result is null) return;
+            ShowBalloon(result.DisplayPort is { } port ? $"Display found on {port}." : "No display found.");
+        }
+        catch (Exception ex) { _log?.Error("Port scan failed", ex); }
+    }
+    /// <summary>One probe pass off the UI thread; the ports the feed holds or is probing are left alone.</summary>
+    private async Task<DisplayPortScanResult?> ScanPortsAsync()
+    {
+        if (_portScanner is not { } scanner || _scanningPorts || _flash?.IsSuspended == true) return null;
+        _scanningPorts = true;
+        try
+        {
+            var connected = _feed?.ConnectedPort;
+            var exclude = new[] { connected, _feed?.ActivePort }.OfType<string>().ToArray();
+            var result = await Task.Run(() => scanner.Scan(exclude));
+            _foundDisplayPort = result.DisplayPort ?? connected;
+            return result with { DisplayPort = _foundDisplayPort };
+        }
+        finally { _scanningPorts = false; }
+    }
+    private void ShowBalloon(string message)
+    {
+        if (_icon is null) return;
+        _icon.BalloonTipTitle = "AIMonitor Mini"; _icon.BalloonTipText = message; _icon.ShowBalloonTip(5000);
+    }
+    private void SetPort(string port) { _busyPortPrompter?.ResetMute(); Save(_settings with { DisplayPort = port, DisplayConnection = MiniSettings.DisplayConnectionCom }); _feed?.Configure(true, _settings.FeedPort()); UpdateTooltip(); }
+    private void SetBridge(int port) { Save(_settings with { DisplayConnection = MiniSettings.DisplayConnectionBridge, BridgePort = port }); _feed?.Configure(true, _settings.FeedPort()); UpdateTooltip(); }
+    private void OpenBridgePort()
+    {
+        var window = new BridgePortWindow(_settings.BridgePort);
+        if (window.ShowDialog() == true && window.Port is { } port) SetBridge(port);
+    }
+    /// <summary>The connected port as a person reads it: "CenterMonitor Bridge (127.0.0.1:7782)" or "COM7".</summary>
+    private string? ShownPort() => _feed?.ConnectedPort is { } port ? BridgeEndpoint.DisplayName(port) : null;
     private void Save(MiniSettings settings) { _settings = settings.Normalize(); if (!_store.Save(_settings)) _log?.Error("Settings save failed"); }
     private void OpenLogin()
     {

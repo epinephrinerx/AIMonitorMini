@@ -12,8 +12,8 @@ public sealed class PrivacyPolicySpecTests
 {
     private const string EnglishTitle = "# AIMonitor Mini Privacy Policy";
     private const string ThaiTitle = "# \u0e19\u0e42\u0e22\u0e1a\u0e32\u0e22\u0e04\u0e27\u0e32\u0e21\u0e40\u0e1b\u0e47\u0e19\u0e2a\u0e48\u0e27\u0e19\u0e15\u0e31\u0e27\u0e02\u0e2d\u0e07 AIMonitor Mini";
-    private const string EnglishUpdated = "Last updated: 2026-12-04";
-    private const string ThaiUpdated = "\u0e1b\u0e23\u0e31\u0e1a\u0e1b\u0e23\u0e38\u0e07\u0e25\u0e48\u0e32\u0e2a\u0e38\u0e14: 2026-12-04";
+    private const string EnglishUpdated = "Last updated: 2026-12-06"; // PV13: R-MINI-010/011 changed the policy
+    private const string ThaiUpdated = "\u0e1b\u0e23\u0e31\u0e1a\u0e1b\u0e23\u0e38\u0e07\u0e25\u0e48\u0e32\u0e2a\u0e38\u0e14: 2026-12-06"; // PV13: R-MINI-010/011 changed the policy
     private const string IssuesUrl = "https://github.com/epinephrinerx/AIMonitorMini/issues";
 
     private static readonly string[] Pv2Headings =
