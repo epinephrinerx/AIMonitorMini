@@ -372,3 +372,29 @@ installer ของ Mini ติดตั้ง "Flash ESP32 board" ไปพร�
 - [ ] เมนู Display port มี "Refresh port list"
 - [ ] กดแล้วรายการพอร์ตอัปเดตและกำกับพอร์ตที่เจอจอ
 - [ ] พอร์ตที่โปรแกรมอื่นใช้อยู่ไม่ถูกแตะ (เปิดไม่ได้ก็ข้าม ไม่ถาม ไม่ปิดโปรแกรม)
+
+## R-MINI-011 · เชื่อมต่อจอผ่าน CenterMonitor Bridge (TCP)
+
+| | |
+|---|---|
+| สถานะ | 🧪 รอตรวจรับ — ผู้ใช้รับรอง 2026-12-06: "รับรอง (Recommended)" · ผู้เขียน: Session หลัก ("ผมเขียนเองเหมือน R-MINI-010 (Recommended)") · โค้ดอยู่ branch agent/coord-p8 ยังไม่รวมเข้า main |
+| วันที่ | 2026-12-06 |
+| แตะส่วนไหน | `BridgeEndpoint` (Application/Display, ใหม่) · `DisplayFeed.RetryDelay` · `MiniSettings` (`DisplayConnection`, `BridgePort`) · `JsonSettingsStore` · `DisplayConnectionPort` (Infrastructure/Display, ใหม่) · `BridgePortWindow` (Tray, ใหม่) · `App.xaml.cs` · `PRIVACY.md` (SPEC PV13) |
+| เกี่ยวกับ | [[R-MINI-010]] · [[R-MINI-009]] (Privacy policy) · CenterMonitor-ESP R-CM-006 (`D:\Dev\ESP32\CenterMonitor-ESP\docs\HOST_TCP_PROTOCOL.md`) |
+
+**คุณระบุ:**
+(ส่งต่อจาก session CenterMonitor-ESP ว่าผู้ใช้ตัดสินใน R-CM-006) ผู้ใช้รับรองในตารางทวนของ session นี้: "รับรอง (Recommended)"
+
+**ผมเข้าใจว่า:**
+เมนู Display port มีสองโหมด: COM ตรง (Auto/รายชื่อพอร์ต/Refresh port list แบบเดิม) และ **CenterMonitor Bridge (TCP)** พร้อม "Bridge port (N)..." แก้พอร์ตได้ (ค่าเริ่ม 7782)
+โหมด TCP: ต่อ `127.0.0.1` เท่านั้น (ไม่ใช้ localhost) socket เดียว ส่งบรรทัดเดียวกับ serial (UTF-8 + `\n`) ตัดคำตอบที่ `\n` ตัด `\r` · ไม่มี `pong` ใน 1.5 s = จอไม่พร้อม · ต่อไม่ได้/ถูกตัด → ลองใหม่ทุก 3 s · ไม่สแกน COM ตอนเปิดแอป · tooltip แสดง "CenterMonitor Bridge (127.0.0.1:N)"
+
+**ไม่รวม:**
+- ไม่ต่อไปเครื่องอื่น · ไม่มี TLS/ยืนยันตัวตน (ตามข้อตกลง bridge) · flash ยังใช้ COM ตรงเท่านั้น · ไม่แก้ bridge/ESP
+
+**ตรวจรับเมื่อ:**
+- [ ] เลือกโหมด TCP ได้และแก้พอร์ตได้
+- [x] ค่าที่ตั้งอยู่รอดหลังเปิดโปรแกรมใหม่ — เทสต์ save/load ของ `JsonSettingsStore` (P8 `BridgeConnectionSpecTests`)
+- [ ] จอแสดงผลเมื่อต่อ bridge จริง (รอ bridge ฝั่ง CenterMonitor-ESP พร้อม)
+- [ ] ปิด bridge แล้วแอปต่อใหม่ได้เอง
+- [ ] สลับกลับเป็น COM แล้วทำงานแบบเดิม

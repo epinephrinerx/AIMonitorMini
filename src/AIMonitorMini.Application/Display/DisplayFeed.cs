@@ -42,6 +42,10 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
 
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(30);
     public static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(15);
+
+    /// <summary>Serial ports wait <see cref="RetryInterval"/>; the CenterMonitor Bridge (R-MINI-011) is retried sooner.</summary>
+    public static TimeSpan RetryDelay(string? portSetting) =>
+        BridgeEndpoint.TryParse(portSetting, out _) ? BridgeEndpoint.RetryInterval : RetryInterval;
     public static readonly TimeSpan ProbeTimeout = TimeSpan.FromMilliseconds(1500);
 
     /// <summary>Lines read while waiting for the pong; the board may print its boot banner or an earlier "ok" first.</summary>
@@ -474,7 +478,7 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
                 {
                     if (_attemptEpoch == attemptEpoch)
                     {
-                        _nextAttempt = now + RetryInterval;
+                        _nextAttempt = now + RetryDelay(portSetting);
                     }
 
                     var stillValid = !_disposed
@@ -591,7 +595,7 @@ public sealed class DisplayFeed : IDisplayFeedControl, IDisposable
             DrainPendingEvents();
             lock (_gate)
             {
-                _nextAttempt = now + RetryInterval;
+                _nextAttempt = now + RetryDelay(portSetting);
             }
         }
     }

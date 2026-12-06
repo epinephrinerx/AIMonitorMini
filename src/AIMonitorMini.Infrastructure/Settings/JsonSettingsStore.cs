@@ -62,6 +62,8 @@ public sealed class JsonSettingsStore : ISettingsStore
             var loginPromptShown = ReadBool(root, "loginPromptShown") ?? defaults.LoginPromptShown;
             var espDisplayView = ReadString(root, "espDisplayView") ?? defaults.EspDisplayView;
             var espDisplayStyle = ReadString(root, "espDisplayStyle") ?? defaults.EspDisplayStyle;
+            var displayConnection = ReadString(root, "displayConnection") ?? defaults.DisplayConnection;
+            var bridgePort = ReadPort(root, "bridgePort") ?? defaults.BridgePort;
 
             return new MiniSettings
             {
@@ -72,6 +74,8 @@ public sealed class JsonSettingsStore : ISettingsStore
                 LoginPromptShown = loginPromptShown,
                 EspDisplayView = espDisplayView,
                 EspDisplayStyle = espDisplayStyle,
+                DisplayConnection = displayConnection,
+                BridgePort = bridgePort,
             }.Normalize();
         }
         catch (Exception)
@@ -127,6 +131,13 @@ public sealed class JsonSettingsStore : ISettingsStore
 
         return null;
     }
+
+    /// <summary>A whole JSON number 1-65535, otherwise null (R-MINI-011 bridgePort).</summary>
+    private static int? ReadPort(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.Number && prop.TryGetInt32(out var port)
+            && AIMonitorMini.Application.Display.BridgeEndpoint.IsValidPort(port)
+            ? port
+            : null;
 
     private static bool? ReadBool(JsonElement root, string name)
     {

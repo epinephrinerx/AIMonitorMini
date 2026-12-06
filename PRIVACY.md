@@ -1,5 +1,5 @@
 # AIMonitor Mini Privacy Policy
-Last updated: 2026-12-04
+Last updated: 2026-12-06
 
 AIMonitor Mini is a Windows tray app that shows your AI coding-assistant quota (Claude, Codex, Antigravity) in the tray and on an optional ESP32 display. This document describes what the app does. It is not legal advice.
 
@@ -22,12 +22,13 @@ AIMonitor Mini is a Windows tray app that shows your AI coding-assistant quota (
 - **Antigravity:** the `agy.exe` program does its own network traffic. AIMonitor Mini gives it the arguments above and your normal environment variables (they are not sanitized, unlike Codex).
 - **Firmware:** when you open the Flash window or press "Check online", the app asks `https://api.github.com/repos/epinephrinerx/AIMonitor-ESP32/releases/latest` for the newest firmware, and may download a file from `https://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/`. These requests carry the User-Agent `AIMonitorMini/<app version>` and no login data. GitHub sees your IP address as any web server does.
 - **Flashing tool:** flashing runs the bundled `esptool.exe` (in the install folder, `tools\esptool`) against the COM port you chose.
+- **CenterMonitor Bridge (optional):** only when you choose this mode, the app opens one TCP connection to `127.0.0.1` on the port you set (default 7782) and sends the same display lines it would send over USB. The address is fixed to this PC; the app never connects to another computer this way.
 - The "CH340 driver" and "CP210x driver" links in the Flash window open in your browser only when you click them.
 - AIMonitor Mini itself sends your Claude token only to `api.anthropic.com`, and your Codex token and account ID only to the local Codex program (which sends them to OpenAI). It sends them nowhere else, and never sends your email.
 
 ## What is sent to the ESP32 display
 
-Only over the USB serial port (115200 baud). The app also sends the text `ping` and reads the reply to find the display; with Auto it tries each COM port on the PC. Each update is one JSON line: protocol version, current time and time-zone offset, optional view/style; per service: id, name, stale flag, short status or error text; per window: label, percentage, severity, reset time, lock reason. No token, account ID or email.
+Over the USB serial port (115200 baud), or, if you choose **CenterMonitor Bridge (TCP)**, over a TCP connection to `127.0.0.1` (this PC only, default port 7782); the bridge program on this PC forwards the same lines to the board. The app also sends the text `ping` and reads the reply to find the display: each time the app starts and when you choose Refresh port list it tries each COM port on the PC that is not in use, and with Auto it keeps trying them. In bridge mode no COM port is tried. Each update is one JSON line: protocol version, current time and time-zone offset, optional view/style; per service: id, name, stale flag, short status or error text; per window: label, percentage, severity, reset time, lock reason. No token, account ID or email.
 
 ## What is stored on this PC
 
@@ -52,7 +53,7 @@ Questions or concerns: https://github.com/epinephrinerx/AIMonitorMini/issues
 ---
 
 # นโยบายความเป็นส่วนตัวของ AIMonitor Mini
-ปรับปรุงล่าสุด: 2026-12-04
+ปรับปรุงล่าสุด: 2026-12-06
 
 AIMonitor Mini เป็นแอปถาดระบบบน Windows ที่แสดงโควตาของผู้ช่วยเขียนโค้ด AI (Claude, Codex, Antigravity) บนถาดระบบและบนจอ ESP32 (ถ้ามี) เอกสารนี้อธิบายสิ่งที่แอปทำจริง ไม่ใช่คำปรึกษาทางกฎหมาย
 
@@ -75,12 +76,13 @@ AIMonitor Mini เป็นแอปถาดระบบบน Windows ที�
 - **Antigravity:** โปรแกรม `agy.exe` ติดต่อเครือข่ายเอง AIMonitor Mini ส่งให้เฉพาะอาร์กิวเมนต์ข้างต้นและตัวแปรสภาพแวดล้อมปกติของคุณ (ไม่ได้ตัดออกเหมือนกรณี Codex)
 - **Firmware:** เมื่อเปิดหน้าต่าง Flash หรือกดปุ่ม "Check online" แอปถาม `https://api.github.com/repos/epinephrinerx/AIMonitor-ESP32/releases/latest` เพื่อหา firmware ล่าสุด และอาจดาวน์โหลดไฟล์จาก `https://github.com/epinephrinerx/AIMonitor-ESP32/releases/download/` คำขอเหล่านี้ใช้ User-Agent `AIMonitorMini/<เวอร์ชันแอป>` และไม่มีข้อมูลล็อกอิน GitHub จะเห็นที่อยู่ IP ของคุณเหมือนเว็บเซิร์ฟเวอร์ทั่วไป
 - **เครื่องมือแฟลช:** การแฟลชเรียก `esptool.exe` ที่มากับแอป (ในโฟลเดอร์ติดตั้ง `tools\esptool`) กับพอร์ต COM ที่คุณเลือก
+- **CenterMonitor Bridge (ถ้าเลือก):** เฉพาะเมื่อคุณเลือกโหมดนี้ แอปเปิดการเชื่อมต่อ TCP หนึ่งช่องไปที่ `127.0.0.1` ตามพอร์ตที่ตั้ง (เริ่มต้น 7782) และส่งบรรทัดข้อมูลจอชุดเดียวกับที่ส่งทาง USB ที่อยู่นี้ตายตัวเป็นเครื่องนี้ แอปไม่ต่อไปเครื่องอื่นด้วยวิธีนี้
 - ลิงก์ "CH340 driver" และ "CP210x driver" ในหน้าต่าง Flash เปิดในเบราว์เซอร์เมื่อคุณคลิกเท่านั้น
 - ตัว AIMonitor Mini เองส่ง Claude token ไปที่ `api.anthropic.com` เท่านั้น และส่ง Codex token กับ account ID ให้โปรแกรม Codex ในเครื่องเท่านั้น (ซึ่งโปรแกรมนั้นส่งต่อให้ OpenAI) ไม่ส่งไปที่อื่นเลย และไม่ส่งอีเมลของคุณ
 
 ## What is sent to the ESP32 display (สิ่งที่ส่งไปจอ ESP32)
 
-ส่งผ่านพอร์ตอนุกรม USB เท่านั้น (115200 baud) แอปยังส่งข้อความ `ping` และอ่านคำตอบเพื่อหาจอ โดยเมื่อตั้งเป็น Auto จะลองทุกพอร์ต COM บนเครื่อง การอัปเดตแต่ละครั้งเป็น JSON หนึ่งบรรทัด ประกอบด้วย เวอร์ชันโปรโตคอล เวลาปัจจุบันและ time-zone offset ตัวเลือก view/style (ถ้ามี) ของแต่ละ service: id ชื่อ ธง stale ข้อความสถานะหรือข้อผิดพลาดสั้น ๆ ของแต่ละหน้าต่างโควตา: ป้ายชื่อ เปอร์เซ็นต์ ระดับความรุนแรง เวลา reset เหตุผลที่ล็อก ไม่มี token, account ID หรืออีเมล
+ส่งผ่านพอร์ตอนุกรม USB (115200 baud) หรือถ้าคุณเลือก **CenterMonitor Bridge (TCP)** จะส่งผ่าน TCP ไปที่ `127.0.0.1` (ภายในเครื่องนี้เท่านั้น พอร์ตเริ่มต้น 7782) แล้วโปรแกรม bridge ในเครื่องส่งบรรทัดเดียวกันต่อไปที่บอร์ด แอปยังส่งข้อความ `ping` และอ่านคำตอบเพื่อหาจอ ทุกครั้งที่เปิดแอปและเมื่อคุณกด Refresh port list จะลองทุกพอร์ต COM บนเครื่องที่ไม่มีโปรแกรมอื่นใช้อยู่ และเมื่อตั้งเป็น Auto จะลองต่อไปเรื่อย ๆ ในโหมด bridge จะไม่ลองพอร์ต COM ใด ๆ การอัปเดตแต่ละครั้งเป็น JSON หนึ่งบรรทัด ประกอบด้วย เวอร์ชันโปรโตคอล เวลาปัจจุบันและ time-zone offset ตัวเลือก view/style (ถ้ามี) ของแต่ละ service: id ชื่อ ธง stale ข้อความสถานะหรือข้อผิดพลาดสั้น ๆ ของแต่ละหน้าต่างโควตา: ป้ายชื่อ เปอร์เซ็นต์ ระดับความรุนแรง เวลา reset เหตุผลที่ล็อก ไม่มี token, account ID หรืออีเมล
 
 ## What is stored on this PC (สิ่งที่เก็บในเครื่องนี้)
 
