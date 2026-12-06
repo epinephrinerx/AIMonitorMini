@@ -56,6 +56,9 @@ public partial class App : System.Windows.Application
     private EventWaitHandle? _flashSignal;
     private IFlashWindowOpener? _flash;
     private BusyPortPrompter? _busyPortPrompter;
+    private DisplayPortScanner? _portScanner;
+    private string? _foundDisplayPort;
+    private bool _scanningPorts;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -88,7 +91,9 @@ public partial class App : System.Windows.Application
             var clock = SystemClock.Instance;
             _feed = new DisplayFeed(new SerialPortDisplayPort(), clock);
             var legacy = new LegacyMonitorProcesses();
-            _feed.Configure(true, _settings.DisplayPort); _feed.Start();
+            // R-MINI-010: the feed stays off until the startup port scan has had the ports to itself.
+            _feed.Configure(false, _settings.DisplayPort); _feed.Start();
+            _portScanner = new DisplayPortScanner(new SerialPortDisplayPort());
             var freePortSearch = new FreePortSearch(new SerialPortDisplayPort());
             _busyPortPrompter = new BusyPortPrompter(legacy, AskBusyPortsAsync, AskForceCloseAsync,
                 message => { if (_icon is not null) _icon.BalloonTipText = message; if (_icon is not null) { _icon.BalloonTipTitle = "AIMonitor Mini"; _icon.ShowBalloonTip(5000); } },
@@ -127,6 +132,7 @@ public partial class App : System.Windows.Application
                 ChoosePortAsync));
             CreateTray();
             _trayStarted = true;
+            _ = StartupPortScanAsync();
             _timer = new System.Threading.Timer(_ => _ = Dispatcher.BeginInvoke(async () => await RefreshAsync()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             _tooltipTimer = new System.Threading.Timer(_ => _ = Dispatcher.BeginInvoke(UpdateTooltip), null, TimeSpan.Zero, TimeSpan.FromSeconds(2));
             _ = Task.Run(() => { while (!_stop.IsCancellationRequested) { if (_flashSignal!.WaitOne(500)) _ = Dispatcher.BeginInvoke(OpenFlash); } });
@@ -180,7 +186,10 @@ public partial class App : System.Windows.Application
         menu.Items.Add(new ToolStripMenuItem(TrayMenuModel.Build([], _feed?.State ?? DisplayFeedState.Off, _feed?.ConnectedPort, _feed?.IsSuspended ?? false, SystemClock.Instance.UtcNow).Single()) { Enabled = false });
         var ports = new ToolStripMenuItem("Display port");
         var auto = new ToolStripMenuItem("Auto") { Checked = _settings.DisplayPort == "auto" }; auto.Click += (_, _) => SetPort("auto"); ports.DropDownItems.Add(auto);
-        try { foreach (var port in System.IO.Ports.SerialPort.GetPortNames().OrderBy(x => x)) { var item = new ToolStripMenuItem(port) { Checked = _settings.DisplayPort == port }; item.Click += (_, _) => SetPort(port); ports.DropDownItems.Add(item); } } catch { }
+        var displayPort = _feed?.ConnectedPort ?? _foundDisplayPort;
+        try { foreach (var port in System.IO.Ports.SerialPort.GetPortNames().OrderBy(x => x)) { var item = new ToolStripMenuItem(DisplayPortScanner.PortLabel(port, displayPort)) { Checked = _settings.DisplayPort == port }; item.Click += (_, _) => SetPort(port); ports.DropDownItems.Add(item); } } catch { }
+        ports.DropDownItems.Add(new ToolStripSeparator());
+        var rescan = new ToolStripMenuItem(_scanningPorts ? "Scanning ports..." : "Refresh port list") { Enabled = !_scanningPorts }; rescan.Click += async (_, _) => await RefreshPortListAsync(); ports.DropDownItems.Add(rescan);
         menu.Items.Add(ports);
         var interval = new ToolStripMenuItem("Refresh every"); foreach (var option in RefreshIntervalMenu.Build(_settings.RefreshIntervalSeconds)) { var item = new ToolStripMenuItem(option.Label) { Checked = option.IsChecked }; item.Click += (_, _) => { Save(_settings with { RefreshIntervalSeconds = option.Seconds }); _timer?.Change(TimeSpan.Zero, TimeSpan.FromSeconds(option.Seconds)); }; interval.DropDownItems.Add(item); }
         menu.Items.Add(interval);
@@ -244,6 +253,51 @@ public partial class App : System.Windows.Application
         _readings = _builder.Build([("claude", "Claude", _snapshots.GetValueOrDefault("claude")), ("openai", "Codex", _snapshots.GetValueOrDefault("openai")), ("agy", "Antigravity", _snapshots.GetValueOrDefault("agy"))]);
         _feed?.Publish(now => DisplayFrame.Build(_readings, now, TimeZoneInfo.Local.GetUtcOffset(now), _settings.EspDisplayView, _settings.EspDisplayStyle));
         UpdateTooltip();
+    }
+    private async Task StartupPortScanAsync()
+    {
+        try
+        {
+            var result = await ScanPortsAsync();
+            if (DisplayPortScanner.PortToSwitchTo(_settings.DisplayPort, result?.DisplayPort) is { } port)
+            {
+                Save(_settings with { DisplayPort = port });
+                ShowBalloon($"Display found on {port}. Port set to {port}.");
+            }
+        }
+        catch (Exception ex) { _log?.Error("Startup port scan failed", ex); }
+        finally { _feed?.Configure(true, _settings.DisplayPort); UpdateTooltip(); }
+    }
+    private async Task RefreshPortListAsync()
+    {
+        try
+        {
+            if (_flash?.IsSuspended == true) { ShowBalloon("Ports cannot be scanned while flashing."); return; }
+            var result = await ScanPortsAsync();
+            if (result is null) return;
+            ShowBalloon(result.DisplayPort is { } port ? $"Display found on {port}." : "No display found.");
+        }
+        catch (Exception ex) { _log?.Error("Port scan failed", ex); }
+    }
+    /// <summary>One probe pass off the UI thread; the ports the feed holds or is probing are left alone.</summary>
+    private async Task<DisplayPortScanResult?> ScanPortsAsync()
+    {
+        if (_portScanner is not { } scanner || _scanningPorts || _flash?.IsSuspended == true) return null;
+        _scanningPorts = true;
+        try
+        {
+            var connected = _feed?.ConnectedPort;
+            var exclude = new[] { connected, _feed?.ActivePort }.OfType<string>().ToArray();
+            var result = await Task.Run(() => scanner.Scan(exclude));
+            _foundDisplayPort = result.DisplayPort ?? connected;
+            return result with { DisplayPort = _foundDisplayPort };
+        }
+        finally { _scanningPorts = false; }
+    }
+    private void ShowBalloon(string message)
+    {
+        if (_icon is null) return;
+        _icon.BalloonTipTitle = "AIMonitor Mini"; _icon.BalloonTipText = message; _icon.ShowBalloonTip(5000);
     }
     private void SetPort(string port) { _busyPortPrompter?.ResetMute(); Save(_settings with { DisplayPort = port }); _feed?.Configure(true, port); UpdateTooltip(); }
     private void Save(MiniSettings settings) { _settings = settings.Normalize(); if (!_store.Save(_settings)) _log?.Error("Settings save failed"); }
