@@ -349,7 +349,7 @@ installer ของ Mini ติดตั้ง "Flash ESP32 board" ไปพร�
 
 | | |
 |---|---|
-| สถานะ | 🧪 รอตรวจรับ — ผู้ใช้รับรอง 2026-12-06: "รับรอง (Recommended)" · รวมเข้า main 2026-12-06 (ยังไม่ release) |
+| สถานะ | 🧪 รอตรวจรับ — ผู้ใช้รับรอง 2026-12-06: "รับรอง (Recommended)" · รวมเข้า main 2026-12-06 · release ใน v0.2.2 (2026-12-08) |
 | วันที่ | 2026-12-06 |
 | แตะส่วนไหน | `DisplayPortScanner` (Application/Display, ใหม่) · `App.xaml.cs` (ลำดับตอนเริ่ม + เมนู Display port) |
 | เกี่ยวกับ | [[R-MINI-001]] (เลือกพอร์ตจากเมนู) · [[R-MINI-004]] (พอร์ตที่โปรแกรมอื่นถือ) |
@@ -377,7 +377,7 @@ installer ของ Mini ติดตั้ง "Flash ESP32 board" ไปพร�
 
 | | |
 |---|---|
-| สถานะ | 🧪 รอตรวจรับ — ผู้ใช้รับรอง 2026-12-06: "รับรอง (Recommended)" · ผู้เขียน: Session หลัก ("ผมเขียนเองเหมือน R-MINI-010 (Recommended)") · รวมเข้า main 2026-12-06 (ยังไม่ release) |
+| สถานะ | 🧪 รอตรวจรับ — ผู้ใช้รับรอง 2026-12-06: "รับรอง (Recommended)" · ผู้เขียน: Session หลัก ("ผมเขียนเองเหมือน R-MINI-010 (Recommended)") · รวมเข้า main 2026-12-06 · release ใน v0.2.2 (2026-12-08) |
 | วันที่ | 2026-12-06 |
 | แตะส่วนไหน | `BridgeEndpoint` (Application/Display, ใหม่) · `DisplayFeed.RetryDelay` · `MiniSettings` (`DisplayConnection`, `BridgePort`) · `JsonSettingsStore` · `DisplayConnectionPort` (Infrastructure/Display, ใหม่) · `BridgePortWindow` (Tray, ใหม่) · `App.xaml.cs` · `PRIVACY.md` (SPEC PV13) |
 | เกี่ยวกับ | [[R-MINI-010]] · [[R-MINI-009]] (Privacy policy) · CenterMonitor-ESP R-CM-006 (`D:\Dev\ESP32\CenterMonitor-ESP\docs\HOST_TCP_PROTOCOL.md`) |
